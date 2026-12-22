@@ -114,8 +114,8 @@
       return request('/auth/sessions', { method: 'DELETE' });
     },
 
-    getStats() {
-      return request('/stats');
+    getStats({ skipAuthRedirect = false } = {}) {
+      return request('/stats', { skipAuthRedirect });
     },
 
     listItems({ q, locationId, labelId, archived, updatedSince, limit = 200, offset = 0 } = {}) {

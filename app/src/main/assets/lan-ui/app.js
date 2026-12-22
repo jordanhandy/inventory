@@ -432,7 +432,7 @@
 
   async function bootstrap() {
     try {
-      await api.getStats();
+      await api.getStats({ skipAuthRedirect: true });
       showAppShell();
       await loadReferenceData();
       await refreshItems();
@@ -501,10 +501,21 @@
     );
   }
 
+  function isPhoto(att) {
+    return att?.kind === 'PHOTO';
+  }
+
+  function isPdf(att) {
+    return att?.kind === 'DOCUMENT' && (
+      (att.mimeType || '').split(';')[0].trim().toLowerCase() === 'application/pdf' ||
+      (att.originalFilename || '').toLowerCase().endsWith('.pdf')
+    );
+  }
+
   function primaryImageOf(item) {
     const atts = item.attachments || [];
-    return atts.find((a) => a.isPrimary && a.kind === 'IMAGE')
-      || atts.find((a) => a.kind === 'IMAGE')
+    return atts.find((a) => a.isPrimary && isPhoto(a))
+      || atts.find((a) => isPhoto(a))
       || null;
   }
 
@@ -1087,7 +1098,7 @@
       onClick: () => openMediaViewer(allAtts, allAtts.findIndex((a) => a.id === att.id)),
     });
 
-    if (att.kind === 'IMAGE') {
+    if (isPhoto(att)) {
       const img = h('img', { src: thumbSrc || contentSrc, alt: att.title || att.originalFilename, loading: 'lazy' });
       if (thumbSrc && contentSrc && thumbSrc !== contentSrc) {
         img.addEventListener('error', () => {
@@ -1110,7 +1121,7 @@
         preview.appendChild(icon('video', 'icon-xl'));
       }
       preview.appendChild(h('span', { className: 'att-kind-badge' }, 'VIDEO'));
-    } else if (att.kind === 'PDF') {
+    } else if (isPdf(att)) {
       preview.appendChild(icon('pdf', 'icon-xl'));
       preview.appendChild(h('span', { className: 'att-kind-badge' }, 'PDF'));
     } else {
@@ -1293,12 +1304,12 @@
 
     const stage = $('media-viewer-stage');
     clear(stage);
-    if (att.kind === 'IMAGE') {
+    if (isPhoto(att)) {
       stage.appendChild(h('img', { src: contentSrc, alt: att.title || att.originalFilename }));
     } else if (att.kind === 'VIDEO') {
       const video = h('video', { controls: true, preload: 'metadata', src: contentSrc });
       stage.appendChild(video);
-    } else if (att.kind === 'PDF') {
+    } else if (isPdf(att)) {
       stage.appendChild(h('iframe', {
         title: att.title || att.originalFilename,
         src: contentSrc,

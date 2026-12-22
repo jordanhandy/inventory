@@ -179,4 +179,39 @@ class LanWebUiAssetTest {
                 )
             }
         }
+
+    @Test
+    fun `app js matches backend AttachmentKind enum and never checks IMAGE or PDF kinds`() =
+        testServer {
+            val js = client.get("/app.js").bodyAsText()
+            for (kind in AttachmentKind.entries) {
+                assertTrue(
+                    "app.js must reference backend AttachmentKind '${kind.name}'",
+                    js.contains("'${kind.name}'"),
+                )
+            }
+            assertFalse(
+                "app.js must not compare attachment kind against 'IMAGE'",
+                Regex("""kind\s*===?\s*['"]IMAGE['"]""").containsMatchIn(js),
+            )
+            assertFalse(
+                "app.js must not compare attachment kind against 'PDF'",
+                Regex("""kind\s*===?\s*['"]PDF['"]""").containsMatchIn(js),
+            )
+        }
+
+    @Test
+    fun `getStats accepts skipAuthRedirect and bootstrap suppresses unauthenticated 401 alert`() =
+        testServer {
+            val apiJs = client.get("/api.js").bodyAsText()
+            val appJs = client.get("/app.js").bodyAsText()
+            assertTrue(
+                "api.js getStats must accept and forward skipAuthRedirect",
+                Regex("""getStats\s*\(\s*\{\s*skipAuthRedirect\s*=\s*false\s*\}\s*=\s*\{\s*\}\s*\)\s*\{\s*return request\('/stats',\s*\{\s*skipAuthRedirect\s*\}\);""").containsMatchIn(apiJs),
+            )
+            assertTrue(
+                "app.js bootstrap must call api.getStats({ skipAuthRedirect: true })",
+                appJs.contains("api.getStats({ skipAuthRedirect: true })"),
+            )
+        }
 }
