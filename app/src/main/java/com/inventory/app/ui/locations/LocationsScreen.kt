@@ -70,6 +70,7 @@ fun LocationsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var editorTarget by remember { mutableStateOf<LocationEditorTarget?>(null) }
+    var editorError by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<LocationTreeRow?>(null) }
 
     LaunchedEffect(state.statusMessage) {
@@ -235,7 +236,12 @@ fun LocationsScreen(
                 is LocationEditorTarget.Edit -> target.location.parentId
             },
             availableParents = availableParents,
-            onDismiss = { editorTarget = null },
+            errorMessage = editorError,
+            onClearError = { editorError = null },
+            onDismiss = {
+                editorError = null
+                editorTarget = null
+            },
             onSave = { name, description, parentId ->
                 scope.launch {
                     val result = if (editing == null) {
@@ -244,7 +250,11 @@ fun LocationsScreen(
                         viewModel.updateLocation(editing.id, name, description, parentId)
                     }
                     if (result.isSuccess) {
+                        editorError = null
                         editorTarget = null
+                    } else {
+                        editorError = result.exceptionOrNull()?.message ?: "Failed to save location"
+                        viewModel.dismissError()
                     }
                 }
             },
@@ -414,6 +424,8 @@ private fun LocationEditorDialog(
     initialDescription: String,
     initialParentId: String?,
     availableParents: List<Location>,
+    errorMessage: String?,
+    onClearError: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (name: String, description: String, parentId: String?) -> Unit,
 ) {
@@ -430,11 +442,26 @@ private fun LocationEditorDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                errorMessage?.let { msg ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = msg,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
                         name = it
                         nameError = null
+                        onClearError()
                     },
                     label = { Text("Name") },
                     isError = nameError != null,
@@ -444,7 +471,10 @@ private fun LocationEditorDialog(
                 )
                 OutlinedTextField(
                     value = description,
-                    onValueChange = { description = it },
+                    onValueChange = {
+                        description = it
+                        onClearError()
+                    },
                     label = { Text("Description") },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
@@ -472,6 +502,7 @@ private fun LocationEditorDialog(
                             onClick = {
                                 parentId = null
                                 parentExpanded = false
+                                onClearError()
                             },
                         )
                         availableParents.forEach { candidate ->
@@ -480,6 +511,7 @@ private fun LocationEditorDialog(
                                 onClick = {
                                     parentId = candidate.id
                                     parentExpanded = false
+                                    onClearError()
                                 },
                             )
                         }

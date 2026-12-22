@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +29,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicInteger
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -47,6 +50,7 @@ data class ItemsUiState(
     val showArchived: Boolean = false,
     val selectedItemIds: Set<String> = emptySet(),
     val isApplyingBulkAction: Boolean = false,
+    val isImportingMedia: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 ) {
@@ -115,6 +119,7 @@ class ItemsViewModel(
 ) : ViewModel() {
     private val filterFlow = MutableStateFlow(ItemsFilter())
     private val retryTrigger = MutableStateFlow(0)
+    private val activeImports = AtomicInteger(0)
 
     private val _uiState = MutableStateFlow(ItemsUiState())
     val uiState: StateFlow<ItemsUiState> = _uiState.asStateFlow()
@@ -286,7 +291,7 @@ class ItemsViewModel(
                 _uiState.update {
                     it.copy(
                         isApplyingBulkAction = false,
-                        errorMessage = e.message ?: "Bulk action failed",
+                        statusMessage = e.message ?: "Bulk action failed",
                     )
                 }
             }
@@ -375,6 +380,78 @@ class ItemsViewModel(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    fun importCapturedFile(
+        itemId: String,
+        file: File,
+        mimeType: String,
+        displayName: String = file.name,
+    ): Job = viewModelScope.launch {
+        beginMediaImport()
+        try {
+            val result = addAttachmentFromStream(
+                itemId = itemId,
+                originalFilename = displayName,
+                mimeType = mimeType,
+                expectedSizeBytes = withContext(ioDispatcher) { file.length().takeIf { it >= 0L } },
+                openInputStream = { if (file.isFile) file.inputStream() else null },
+            )
+            _uiState.update { state ->
+                state.copy(
+                    statusMessage = result.fold(
+                        onSuccess = { "Added ${it.originalFilename}" },
+                        onFailure = { it.message ?: "Failed to attach media" },
+                    ),
+                )
+            }
+        } finally {
+            withContext(ioDispatcher) {
+                if (file.exists()) {
+                    file.delete()
+                }
+            }
+            endMediaImport()
+        }
+    }
+
+    fun importMediaStream(
+        itemId: String,
+        originalFilename: String,
+        mimeType: String,
+        expectedSizeBytes: Long? = null,
+        openInputStream: () -> InputStream?,
+    ): Job = viewModelScope.launch {
+        beginMediaImport()
+        try {
+            val result = addAttachmentFromStream(
+                itemId = itemId,
+                originalFilename = originalFilename,
+                mimeType = mimeType,
+                expectedSizeBytes = expectedSizeBytes,
+                openInputStream = openInputStream,
+            )
+            _uiState.update { state ->
+                state.copy(
+                    statusMessage = result.fold(
+                        onSuccess = { "Added ${it.originalFilename}" },
+                        onFailure = { it.message ?: "Failed to attach media" },
+                    ),
+                )
+            }
+        } finally {
+            endMediaImport()
+        }
+    }
+
+    private fun beginMediaImport() {
+        activeImports.incrementAndGet()
+        _uiState.update { it.copy(isImportingMedia = true) }
+    }
+
+    private fun endMediaImport() {
+        val remaining = activeImports.decrementAndGet().coerceAtLeast(0)
+        _uiState.update { it.copy(isImportingMedia = remaining > 0) }
     }
 
     suspend fun addAttachmentFromStream(
@@ -481,10 +558,15 @@ class ItemsViewModel(
             }
 
             val priceText = draft.purchasePriceText.trim()
-            val priceError = if (priceText.isNotEmpty() && !PRICE_REGEX.matches(priceText)) {
-                "Enter a valid amount (e.g. 24.99)"
-            } else {
-                null
+            val priceError = when {
+                priceText.isEmpty() -> null
+                !PRICE_REGEX.matches(priceText) -> "Enter a valid amount (e.g. 24.99)"
+                else -> try {
+                    parsePriceToCents(priceText)
+                    null
+                } catch (_: ArithmeticException) {
+                    "Amount is too large"
+                }
             }
 
             val currencyText = draft.currency.trim()

@@ -2,7 +2,9 @@ package com.inventory.app.ui.navigation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -124,12 +126,14 @@ fun AppNavHost(
             }
         },
     ) { outerPadding ->
+        val bottomPadding = PaddingValues(bottom = outerPadding.calculateBottomPadding())
         NavHost(
             navController = navController,
             startDestination = AppTab.ITEMS.route,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = outerPadding.calculateBottomPadding()),
+                .padding(bottomPadding)
+                .consumeWindowInsets(bottomPadding),
         ) {
             composable(AppTab.ITEMS.route) {
                 ItemsScreen(

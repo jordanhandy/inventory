@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -95,7 +94,7 @@ class MediaCaptureActivity : ComponentActivity() {
                     },
                     onCaptured = { file, mimeType, mode ->
                         val resultIntent = Intent().apply {
-                            data = Uri.fromFile(file)
+                            putExtra(EXTRA_FILE_PATH, file.absolutePath)
                             putExtra(EXTRA_MIME_TYPE, mimeType)
                             putExtra(EXTRA_DISPLAY_NAME, file.name)
                             putExtra(EXTRA_CAPTURE_MODE, mode)
@@ -114,6 +113,7 @@ class MediaCaptureActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_FILE_PATH = "extra_file_path"
         const val EXTRA_CAPTURE_MODE = "extra_capture_mode"
         const val EXTRA_MIME_TYPE = "extra_mime_type"
         const val EXTRA_DISPLAY_NAME = "extra_display_name"

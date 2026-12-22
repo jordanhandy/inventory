@@ -107,6 +107,7 @@ import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.ItemDetail
 import com.inventory.app.model.MediaBlobStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -132,6 +133,8 @@ fun ItemDetailScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val listState by viewModel.uiState.collectAsState()
+    val isImportingMedia = listState.isImportingMedia
     val detailFlow = remember(itemId, viewModel) {
         viewModel.observeItemDetail(itemId).map<ItemDetail?, DetailLoadState> { DetailLoadState.Loaded(it) }
     }
@@ -140,43 +143,26 @@ fun ItemDetailScreen(
     var viewerAttachment by remember { mutableStateOf<Attachment?>(null) }
     var deleteItemConfirm by remember { mutableStateOf(false) }
     var deleteAttachmentTarget by remember { mutableStateOf<Attachment?>(null) }
-    var isImportingMedia by remember { mutableStateOf(false) }
 
-    fun importUri(uri: Uri, overrideMime: String? = null, overrideName: String? = null, deleteTempFile: Boolean = false) {
-        scope.launch {
-            isImportingMedia = true
-            try {
-                val resolver = context.contentResolver
-                val meta = resolveUriMetadata(resolver, uri)
-                val mimeType = overrideMime
-                    ?: resolver.getType(uri)
-                    ?: inferMimeFromName(overrideName ?: meta.displayName)
-                val displayName = overrideName ?: meta.displayName ?: uri.lastPathSegment ?: "attachment"
-                val result = viewModel.addAttachmentFromStream(
-                    itemId = itemId,
-                    originalFilename = displayName,
-                    mimeType = mimeType,
-                    expectedSizeBytes = meta.sizeBytes,
-                    openInputStream = {
-                        if (uri.scheme == "file") {
-                            uri.path?.let { File(it).inputStream() }
-                        } else {
-                            resolver.openInputStream(uri)
-                        }
-                    },
-                )
-                result.onSuccess {
-                    snackbarHostState.showSnackbar("Added ${it.originalFilename}")
-                }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.message ?: "Failed to attach media")
-                }
-            } finally {
-                if (deleteTempFile && uri.scheme == "file") {
-                    uri.path?.let { File(it).delete() }
-                }
-                isImportingMedia = false
-            }
-        }
+    LaunchedEffect(listState.statusMessage) {
+        val message = listState.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.dismissStatus()
+    }
+
+    val appResolver = remember(context) { context.applicationContext.contentResolver }
+
+    fun importUri(uri: Uri) {
+        val meta = resolveUriMetadata(appResolver, uri)
+        val mimeType = appResolver.getType(uri) ?: inferMimeFromName(meta.displayName)
+        val displayName = meta.displayName ?: uri.lastPathSegment ?: "attachment"
+        viewModel.importMediaStream(
+            itemId = itemId,
+            originalFilename = displayName,
+            mimeType = mimeType,
+            expectedSizeBytes = meta.sizeBytes,
+            openInputStream = { appResolver.openInputStream(uri) },
+        )
     }
 
     val captureLauncher = rememberLauncherForActivityResult(
@@ -184,12 +170,19 @@ fun ItemDetailScreen(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val data = result.data ?: return@rememberLauncherForActivityResult
-            val uri = data.data ?: return@rememberLauncherForActivityResult
-            importUri(
-                uri = uri,
-                overrideMime = data.getStringExtra(MediaCaptureActivity.EXTRA_MIME_TYPE),
-                overrideName = data.getStringExtra(MediaCaptureActivity.EXTRA_DISPLAY_NAME),
-                deleteTempFile = true,
+            val filePath = data.getStringExtra(MediaCaptureActivity.EXTRA_FILE_PATH)
+                ?.takeIf { it.isNotBlank() }
+                ?: return@rememberLauncherForActivityResult
+            val file = File(filePath)
+            val mimeType = data.getStringExtra(MediaCaptureActivity.EXTRA_MIME_TYPE)
+                ?: inferMimeFromName(file.name)
+            val displayName = data.getStringExtra(MediaCaptureActivity.EXTRA_DISPLAY_NAME)
+                ?: file.name
+            viewModel.importCapturedFile(
+                itemId = itemId,
+                file = file,
+                mimeType = mimeType,
+                displayName = displayName,
             )
         }
     }
@@ -944,33 +937,64 @@ private fun PdfViewerDialog(
     val lock = remember { Any() }
     var pfd by remember(file.absolutePath) { mutableStateOf<ParcelFileDescriptor?>(null) }
     var renderer by remember(file.absolutePath) { mutableStateOf<PdfRenderer?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var currentPage by remember { mutableIntStateOf(0) }
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var isClosed by remember(file.absolutePath) { mutableStateOf(false) }
+    var pageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var currentPage by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(file.absolutePath) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(file.absolutePath) {
-        var openedDescriptor: ParcelFileDescriptor? = null
+    LaunchedEffect(file.absolutePath) {
         try {
-            val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            openedDescriptor = descriptor
-            val pdfRenderer = PdfRenderer(descriptor)
-            pfd = descriptor
-            renderer = pdfRenderer
-            pageCount = pdfRenderer.pageCount
+            val opened = withContext(Dispatchers.IO) {
+                var descriptor: ParcelFileDescriptor? = null
+                try {
+                    val desc = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    descriptor = desc
+                    val pdfRenderer = PdfRenderer(desc)
+                    desc to pdfRenderer
+                } catch (e: Exception) {
+                    descriptor?.close()
+                    throw e
+                }
+            }
+            val shouldCloseImmediately = synchronized(lock) {
+                if (isClosed) {
+                    true
+                } else {
+                    pfd = opened.first
+                    renderer = opened.second
+                    pageCount = opened.second.pageCount
+                    false
+                }
+            }
+            if (shouldCloseImmediately) {
+                withContext(Dispatchers.IO) {
+                    opened.second.close()
+                    opened.first.close()
+                }
+            }
         } catch (e: Exception) {
-            openedDescriptor?.close()
             error = e.message ?: "Unable to open PDF"
         }
+    }
 
+    DisposableEffect(file.absolutePath) {
         onDispose {
-            synchronized(lock) {
-                bitmap?.recycle()
-                bitmap = null
-                renderer?.close()
+            val toClose = synchronized(lock) {
+                isClosed = true
+                val pair = renderer to pfd
                 renderer = null
-                pfd?.close()
                 pfd = null
+                bitmap = null
+                pair
+            }
+            if (toClose.first != null || toClose.second != null) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    synchronized(lock) {
+                        toClose.first?.close()
+                        toClose.second?.close()
+                    }
+                }
             }
         }
     }
@@ -980,7 +1004,7 @@ private fun PdfViewerDialog(
         if (pageCount <= 0) return@LaunchedEffect
         val rendered = withContext(Dispatchers.IO) {
             synchronized(lock) {
-                if (renderer !== activeRenderer) return@synchronized null
+                if (isClosed || renderer !== activeRenderer) return@synchronized null
                 activeRenderer.openPage(currentPage).use { page ->
                     val scale = (1600f / maxOf(page.width, page.height).coerceAtLeast(1)).coerceIn(1f, 3f)
                     val w = (page.width * scale).toInt().coerceAtLeast(1)
@@ -993,9 +1017,7 @@ private fun PdfViewerDialog(
             }
         }
         if (rendered != null) {
-            val previous = bitmap
             bitmap = rendered
-            previous?.recycle()
         }
     }
 

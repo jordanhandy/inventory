@@ -104,6 +104,14 @@ fun ItemsScreen(
         viewModel.dismissStatus()
     }
 
+    LaunchedEffect(state.errorMessage, state.items.isNotEmpty()) {
+        val message = state.errorMessage ?: return@LaunchedEffect
+        if (state.items.isNotEmpty()) {
+            snackbarHostState.showSnackbar(message)
+            viewModel.dismissError()
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -234,7 +242,7 @@ fun ItemsScreen(
                         CircularProgressIndicator()
                     }
                 }
-                state.errorMessage != null -> {
+                state.errorMessage != null && state.items.isEmpty() -> {
                     ItemsErrorState(
                         message = state.errorMessage.orEmpty(),
                         onRetry = viewModel::retry,

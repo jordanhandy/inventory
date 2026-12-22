@@ -26,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ItemsViewModelTest {
@@ -351,5 +352,82 @@ class ItemsViewModelTest {
 
         assertNull(vm.uiState.value.errorMessage)
         assertEquals(2, vm.uiState.value.items.size)
+    }
+
+    @Test
+    fun saveItem_rejectsOversizedPriceOverflow() = runTest(testDispatcher) {
+        val vm = createViewModel()
+
+        val result = vm.saveItem(
+            ItemDraft(
+                name = "Spacecraft",
+                quantityText = "1",
+                purchasePriceText = "9999999999999999999999.99",
+            ),
+        )
+
+        assertTrue(result is ItemSaveResult.Invalid)
+        assertNotNull((result as ItemSaveResult.Invalid).errors.priceError)
+    }
+
+    @Test
+    fun failedBulkAction_preservesLoadedItemsAndSetsStatusMessage() = runTest(testDispatcher) {
+        seedSampleData()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        repository.failNextBulkAction = IllegalStateException("Bulk move failed")
+        vm.toggleItemSelection("item-drill")
+        vm.bulkMoveLocation("loc-office")
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertNull(state.errorMessage)
+        assertEquals("Bulk move failed", state.statusMessage)
+        assertEquals(2, state.items.size)
+        assertFalse(state.isApplyingBulkAction)
+    }
+
+    @Test
+    fun importCapturedFile_ingestsMediaSetsStatusAndDeletesTempFile() = runTest(testDispatcher) {
+        seedSampleData()
+        val vm = createViewModel()
+        val tempCapture = File(tempFolder.newFolder("captures"), "photo_1.jpg").apply {
+            writeBytes(byteArrayOf(7, 8, 9, 10))
+        }
+
+        vm.importCapturedFile(
+            itemId = "item-drill",
+            file = tempCapture,
+            mimeType = "image/jpeg",
+        )
+        advanceUntilIdle()
+
+        assertFalse(tempCapture.exists())
+        assertFalse(vm.uiState.value.isImportingMedia)
+        assertEquals(1, repository.listAttachmentsForItem("item-drill").size)
+        assertEquals("Added photo_1.jpg", vm.uiState.value.statusMessage)
+    }
+
+    @Test
+    fun importCapturedFile_deletesTempFileEvenWhenIngestFails() = runTest(testDispatcher) {
+        seedSampleData()
+        blobStore.failNextPut = InsufficientStorageException("No space left")
+        val vm = createViewModel()
+        val tempCapture = File(tempFolder.newFolder("captures2"), "photo_2.jpg").apply {
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+
+        vm.importCapturedFile(
+            itemId = "item-drill",
+            file = tempCapture,
+            mimeType = "image/jpeg",
+        )
+        advanceUntilIdle()
+
+        assertFalse(tempCapture.exists())
+        assertFalse(vm.uiState.value.isImportingMedia)
+        assertEquals("No space left", vm.uiState.value.statusMessage)
+        assertTrue(repository.listAttachmentsForItem("item-drill").isEmpty())
     }
 }

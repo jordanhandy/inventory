@@ -36,6 +36,7 @@ class FakeInventoryRepository : InventoryRepository {
 
     var failNextObserveItems: Throwable? = null
     var failNextObserveLocations: Throwable? = null
+    var failNextBulkAction: Throwable? = null
 
     override suspend fun currentSyncVersion(): Long = syncVersion
 
@@ -108,6 +109,10 @@ class FakeInventoryRepository : InventoryRepository {
     }
 
     override suspend fun applyBulkAction(itemIds: Collection<String>, action: BulkItemAction): Int {
+        failNextBulkAction?.let {
+            failNextBulkAction = null
+            throw it
+        }
         val activeIds = itemIds.distinct().filter { getItem(it) != null }
         if (activeIds.isEmpty()) return 0
         val now = ++nowMs
