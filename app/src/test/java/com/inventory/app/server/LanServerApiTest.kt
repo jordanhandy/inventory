@@ -506,7 +506,6 @@ class LanServerApiTest {
                     MultiPartFormDataContent(
                         formData {
                             append("title", "Flight test")
-                            append("isPrimary", "true")
                             append(
                                 "file",
                                 payload,
@@ -525,7 +524,7 @@ class LanServerApiTest {
             val sha256 = att["sha256"]!!.jsonPrimitive.content
             assertEquals("VIDEO", att["kind"]!!.jsonPrimitive.content)
             assertEquals("Flight test", att["title"]!!.jsonPrimitive.content)
-            assertTrue(att["isPrimary"]!!.jsonPrimitive.boolean)
+            assertEquals(false, att["isPrimary"]!!.jsonPrimitive.boolean)
             assertTrue(blobStore.fileFor(sha256).isFile)
 
             // Full content with ETag + Accept-Ranges.
@@ -769,5 +768,134 @@ class LanServerApiTest {
                 HttpStatusCode.Unauthorized,
                 client.get("/api/v1/items") { header(HttpHeaders.Authorization, "Bearer $tokenB") }.status,
             )
+        }
+
+    @Test
+    fun `setting isPrimary true on non-photo attachment returns 400 and first photo auto-promotes`() =
+        testServer {
+            val (token, _) = pairClient()
+            val auth = "Bearer $token"
+
+            val itemResp = client.post("/api/v1/items") {
+                header(HttpHeaders.Authorization, auth)
+                contentType(ContentType.Application.Json)
+                setBody("""{"name":"Router"}""")
+            }
+            val itemId = json.parseToJsonElement(itemResp.bodyAsText()).jsonObject["id"]!!.jsonPrimitive.content
+
+            // POST multipart PDF with isPrimary=true must fail with 400.
+            val badPdfUpload = client.post("/api/v1/items/$itemId/attachments") {
+                header(HttpHeaders.Authorization, auth)
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append("isPrimary", "true")
+                            append(
+                                "file",
+                                "%PDF-1.4".toByteArray(),
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "application/pdf")
+                                    append(HttpHeaders.ContentDisposition, """filename="manual.pdf"""")
+                                },
+                            )
+                        },
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.BadRequest, badPdfUpload.status)
+
+            // Upload PDF and video normally (isPrimary defaults to false).
+            val pdfUpload = client.post("/api/v1/items/$itemId/attachments") {
+                header(HttpHeaders.Authorization, auth)
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append(
+                                "file",
+                                "%PDF-1.4".toByteArray(),
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "application/pdf")
+                                    append(HttpHeaders.ContentDisposition, """filename="manual.pdf"""")
+                                },
+                            )
+                        },
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, pdfUpload.status)
+            val pdfObj = json.parseToJsonElement(pdfUpload.bodyAsText()).jsonObject
+            val pdfId = pdfObj["id"]!!.jsonPrimitive.content
+            assertEquals(false, pdfObj["isPrimary"]!!.jsonPrimitive.boolean)
+
+            val videoUpload = client.post("/api/v1/items/$itemId/attachments") {
+                header(HttpHeaders.Authorization, auth)
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append(
+                                "file",
+                                byteArrayOf(1, 2, 3, 4),
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "video/mp4")
+                                    append(HttpHeaders.ContentDisposition, """filename="demo.mp4"""")
+                                },
+                            )
+                        },
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, videoUpload.status)
+            val videoId = json.parseToJsonElement(videoUpload.bodyAsText()).jsonObject["id"]!!.jsonPrimitive.content
+
+            // PATCH PDF and video to isPrimary=true must fail with 400.
+            for (id in listOf(pdfId, videoId)) {
+                val patchBad = client.patch("/api/v1/attachments/$id") {
+                    header(HttpHeaders.Authorization, auth)
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"isPrimary":true}""")
+                }
+                assertEquals(HttpStatusCode.BadRequest, patchBad.status)
+            }
+
+            // First uploaded photo auto-promotes to primary; second does not.
+            val photo1 = client.post("/api/v1/items/$itemId/attachments") {
+                header(HttpHeaders.Authorization, auth)
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append(
+                                "file",
+                                byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()),
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "image/jpeg")
+                                    append(HttpHeaders.ContentDisposition, """filename="front.jpg"""")
+                                },
+                            )
+                        },
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, photo1.status)
+            assertTrue(json.parseToJsonElement(photo1.bodyAsText()).jsonObject["isPrimary"]!!.jsonPrimitive.boolean)
+
+            val photo2 = client.post("/api/v1/items/$itemId/attachments") {
+                header(HttpHeaders.Authorization, auth)
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append(
+                                "file",
+                                byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47),
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "image/png")
+                                    append(HttpHeaders.ContentDisposition, """filename="back.png"""")
+                                },
+                            )
+                        },
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, photo2.status)
+            assertEquals(false, json.parseToJsonElement(photo2.bodyAsText()).jsonObject["isPrimary"]!!.jsonPrimitive.boolean)
         }
 }

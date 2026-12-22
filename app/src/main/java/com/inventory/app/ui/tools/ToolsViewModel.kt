@@ -336,7 +336,20 @@ class ToolsViewModel(
     }
 
     fun resetImport() {
-        if (_uiState.value.importState is ImportWizardState.Importing) return
+        val current = _uiState.value.importState
+        if (current is ImportWizardState.Importing) return
+        if (current is ImportWizardState.PreviewReady) {
+            val token = current.preview.importToken
+            viewModelScope.launch(ioDispatcher) {
+                try {
+                    importCoordinator.discard(token)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort cleanup; TTL sweep handles leftovers.
+                }
+            }
+        }
         _uiState.update { it.copy(importState = ImportWizardState.Idle, errorMessage = null) }
     }
 

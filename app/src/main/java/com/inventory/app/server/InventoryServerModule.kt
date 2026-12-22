@@ -503,6 +503,13 @@ fun Application.inventoryServerModule(
                         ?: throw IllegalArgumentException("Multipart file part is required")
                     val mimeType = resolveAttachmentMimeType(declaredMimeType, originalFilename)
                     val kind = AttachmentKind.fromMimeType(mimeType)
+                    val resolvedIsPrimary = if (isPrimary) {
+                        require(kind == AttachmentKind.PHOTO) { "Only photo attachments can be set as primary" }
+                        true
+                    } else {
+                        kind == AttachmentKind.PHOTO &&
+                            repository.listAttachmentsForItem(itemId).none { it.isPrimary && it.kind == AttachmentKind.PHOTO }
+                    }
                     val metadata = if (thumbnailGenerator != null) {
                         try {
                             thumbnailGenerator.generate(
@@ -529,7 +536,7 @@ fun Application.inventoryServerModule(
                             mimeType = mimeType,
                             sizeBytes = blob.sizeBytes,
                             kind = kind,
-                            isPrimary = isPrimary,
+                            isPrimary = resolvedIsPrimary,
                             width = metadata?.width,
                             height = metadata?.height,
                             durationMs = metadata?.durationMs,
@@ -698,10 +705,14 @@ fun Application.inventoryServerModule(
                         return@patch
                     }
                     val body = call.receive<JsonObject>()
+                    val nextIsPrimary = if ("isPrimary" in body) body.requiredBoolean("isPrimary") else existing.isPrimary
+                    if ("isPrimary" in body && nextIsPrimary) {
+                        require(existing.kind == AttachmentKind.PHOTO) { "Only photo attachments can be set as primary" }
+                    }
                     val updated = repository.upsertAttachment(
                         existing.copy(
                             title = if ("title" in body) body.requiredString("title") else existing.title,
-                            isPrimary = if ("isPrimary" in body) body.requiredBoolean("isPrimary") else existing.isPrimary,
+                            isPrimary = nextIsPrimary,
                         ),
                     )
                     call.respond(updated.toDto())

@@ -275,6 +275,19 @@ class RoomInventoryRepository(
 
     override suspend fun upsertLocation(location: Location): Location =
         db.withTransaction {
+            if (location.parentId != null) {
+                val visited = mutableSetOf(location.id)
+                var cursor: String? = location.parentId
+                while (cursor != null) {
+                    if (!visited.add(cursor)) {
+                        if (cursor == location.id) {
+                            throw IllegalArgumentException("Location cannot be moved inside itself or its descendant.")
+                        }
+                        break
+                    }
+                    cursor = locationDao.getByIdRaw(cursor)?.parentId
+                }
+            }
             val now = clock()
             val version = nextSyncVersion()
             val existing = locationDao.getByIdRaw(location.id)

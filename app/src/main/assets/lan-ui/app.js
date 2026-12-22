@@ -1162,7 +1162,7 @@
       },
     }, 'Save');
 
-    const primaryBtn = att.isPrimary ? null : h('button', {
+    const primaryBtn = (!isPhoto(att) || att.isPrimary) ? null : h('button', {
       type: 'button',
       className: 'btn btn-secondary btn-xs',
       onClick: async () => {

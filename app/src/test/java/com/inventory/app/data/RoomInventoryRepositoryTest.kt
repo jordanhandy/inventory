@@ -423,4 +423,35 @@ class RoomInventoryRepositoryTest {
             // expected
         }
     }
+
+    @Test
+    fun `upsertLocation rejects self-parenting and multi-node cycles`() = runTest {
+        val a = repository.upsertLocation(Location(id = "loc-a", name = "A", createdAt = now, updatedAt = now))
+        val b = repository.upsertLocation(Location(id = "loc-b", parentId = a.id, name = "B", createdAt = now, updatedAt = now))
+        val c = repository.upsertLocation(Location(id = "loc-c", parentId = b.id, name = "C", createdAt = now, updatedAt = now))
+
+        var threwSelf = false
+        try {
+            repository.upsertLocation(a.copy(parentId = a.id))
+        } catch (_: IllegalArgumentException) {
+            threwSelf = true
+        }
+        assertTrue("Expected IllegalArgumentException for self-parenting", threwSelf)
+
+        var threwTwoNode = false
+        try {
+            repository.upsertLocation(a.copy(parentId = b.id))
+        } catch (_: IllegalArgumentException) {
+            threwTwoNode = true
+        }
+        assertTrue("Expected IllegalArgumentException for A -> B -> A cycle", threwTwoNode)
+
+        var threwThreeNode = false
+        try {
+            repository.upsertLocation(a.copy(parentId = c.id))
+        } catch (_: IllegalArgumentException) {
+            threwThreeNode = true
+        }
+        assertTrue("Expected IllegalArgumentException for A -> B -> C -> A cycle", threwThreeNode)
+    }
 }

@@ -107,6 +107,7 @@ import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.ItemDetail
 import com.inventory.app.model.MediaBlobStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
@@ -1002,22 +1003,28 @@ private fun PdfViewerDialog(
     LaunchedEffect(renderer, currentPage) {
         val activeRenderer = renderer ?: return@LaunchedEffect
         if (pageCount <= 0) return@LaunchedEffect
-        val rendered = withContext(Dispatchers.IO) {
-            synchronized(lock) {
-                if (isClosed || renderer !== activeRenderer) return@synchronized null
-                activeRenderer.openPage(currentPage).use { page ->
-                    val scale = (1600f / maxOf(page.width, page.height).coerceAtLeast(1)).coerceIn(1f, 3f)
-                    val w = (page.width * scale).toInt().coerceAtLeast(1)
-                    val h = (page.height * scale).toInt().coerceAtLeast(1)
-                    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    out.eraseColor(AndroidColor.WHITE)
-                    page.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    out
+        try {
+            val rendered = withContext(Dispatchers.IO) {
+                synchronized(lock) {
+                    if (isClosed || renderer !== activeRenderer) return@synchronized null
+                    activeRenderer.openPage(currentPage).use { page ->
+                        val scale = (1600f / maxOf(page.width, page.height).coerceAtLeast(1)).coerceIn(1f, 3f)
+                        val w = (page.width * scale).toInt().coerceAtLeast(1)
+                        val h = (page.height * scale).toInt().coerceAtLeast(1)
+                        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        out.eraseColor(AndroidColor.WHITE)
+                        page.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        out
+                    }
                 }
             }
-        }
-        if (rendered != null) {
-            bitmap = rendered
+            if (rendered != null) {
+                bitmap = rendered
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            error = e.message ?: "Could not render PDF page"
         }
     }
 
@@ -1055,10 +1062,11 @@ private fun PdfViewerDialog(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val renderedBitmap = bitmap
                     when {
                         error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        bitmap != null -> Image(
-                            bitmap = bitmap!!.asImageBitmap(),
+                        renderedBitmap != null -> Image(
+                            bitmap = renderedBitmap.asImageBitmap(),
                             contentDescription = "PDF page ${currentPage + 1}",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier

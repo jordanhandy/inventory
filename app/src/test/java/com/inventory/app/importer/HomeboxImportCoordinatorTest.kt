@@ -503,6 +503,51 @@ class HomeboxImportCoordinatorTest {
         assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
     }
 
+    @Test
+    fun `previewCsv rejects csv exceeding max size and cleans up temp files`() = runTest {
+        val limitedCoordinator = HomeboxImportCoordinator(
+            repository = repository,
+            blobStore = blobStore,
+            thumbnailGenerator = object : ThumbnailGenerator {
+                override suspend fun generate(
+                    sourceFile: File,
+                    thumbOutputFile: File,
+                    kind: AttachmentKind,
+                    mimeType: String,
+                ): MediaMetadata = MediaMetadata()
+            },
+            tempDir = stagingDir,
+            sqliteRunnerFactory = { file -> JdbcSqliteQueryRunner(file) },
+            maxZipUncompressedBytes = 32L,
+            maxZipEntries = 10,
+        )
+        val oversizedCsv = "HB.name,HB.description\nItem," + "x".repeat(100)
+
+        var threw = false
+        try {
+            limitedCoordinator.previewCsv(oversizedCsv.byteInputStream(Charsets.UTF_8))
+        } catch (_: SecurityException) {
+            threw = true
+        }
+        assertTrue("Expected SecurityException for oversized CSV", threw)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `discard removes staged directory and ignores already-discarded token`() = runTest {
+        val csv = "HB.name,HB.location\nDrill,Garage\n"
+        val preview = coordinator.previewCsv(csv.byteInputStream(Charsets.UTF_8))
+        val stagedDir = File(stagingDir, preview.importToken)
+        assertTrue(stagedDir.isDirectory)
+
+        coordinator.discard(preview.importToken)
+        assertTrue(!stagedDir.exists())
+
+        // Idempotent when called again.
+        coordinator.discard(preview.importToken)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
     private fun createSampleHomeboxDb(dbFile: File) {
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
             conn.createStatement().use { stmt ->

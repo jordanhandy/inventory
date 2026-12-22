@@ -403,7 +403,10 @@ private fun ItemCard(
     onLongClick: () -> Unit,
 ) {
     val item = detail.item
-    val primaryAttachment = detail.attachments.firstOrNull { it.isPrimary } ?: detail.attachments.firstOrNull()
+    val primaryAttachment = detail.attachments.firstOrNull { it.isPrimary && it.kind == AttachmentKind.PHOTO }
+        ?: detail.attachments.firstOrNull { it.kind == AttachmentKind.PHOTO }
+        ?: detail.attachments.firstOrNull { it.isPrimary }
+        ?: detail.attachments.firstOrNull()
     val thumbModel = primaryAttachment?.let { att ->
         val thumb = blobStore.thumbFileFor(att.sha256)
         when {

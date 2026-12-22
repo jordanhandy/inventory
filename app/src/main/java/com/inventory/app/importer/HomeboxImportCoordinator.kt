@@ -52,7 +52,7 @@ class HomeboxImportCoordinator(
         val stagedDir = createStagedDir(token)
         try {
             val csvFile = File(stagedDir, STAGED_CSV_NAME)
-            copyStreamToFile(inputStream, csvFile)
+            copyStreamToFile(inputStream, csvFile, remainingBytes = maxZipUncompressedBytes)
             previewCsvFile(token, csvFile)
         } catch (t: Throwable) {
             stagedDir.deleteRecursively()
@@ -106,6 +106,17 @@ class HomeboxImportCoordinator(
             }
         } finally {
             stagedDir.deleteRecursively()
+        }
+    }
+
+    fun discard(stagedToken: String) {
+        require(TOKEN_REGEX.matches(stagedToken)) {
+            "Invalid staged import token"
+        }
+        val canonicalTemp = tempDir.canonicalFile
+        val resolved = File(canonicalTemp, stagedToken).canonicalFile
+        if (resolved.parentFile == canonicalTemp && resolved.exists()) {
+            resolved.deleteRecursively()
         }
     }
 
@@ -831,20 +842,34 @@ class HomeboxImportCoordinator(
     private fun copyDirectorySafely(sourceDir: File, targetDir: File) {
         val sourceCanonical = sourceDir.canonicalPath
         val sourcePrefix = sourceCanonical + File.separator
-        sourceDir.walkTopDown().forEach { entry ->
-            if (entry == sourceDir) return@forEach
-            if (Files.isSymbolicLink(entry.toPath())) return@forEach
-            val canonicalEntry = entry.canonicalPath
-            if (!canonicalEntry.startsWith(sourcePrefix)) return@forEach
-            val relative = entry.toRelativeString(sourceDir)
-            val destination = File(targetDir, relative)
-            if (entry.isDirectory) {
-                destination.mkdirs()
-            } else if (entry.isFile) {
-                destination.parentFile?.mkdirs()
-                entry.inputStream().use { input -> copyStreamToFile(input, destination) }
+        var fileCount = 0
+        var totalBytesCopied = 0L
+        sourceDir.walkTopDown()
+            .onEnter { it == sourceDir || !Files.isSymbolicLink(it.toPath()) }
+            .forEach { entry ->
+                if (entry == sourceDir) return@forEach
+                if (Files.isSymbolicLink(entry.toPath())) return@forEach
+                val canonicalEntry = entry.canonicalPath
+                if (!canonicalEntry.startsWith(sourcePrefix)) return@forEach
+                val relative = entry.toRelativeString(sourceDir)
+                val destination = File(targetDir, relative)
+                if (entry.isDirectory) {
+                    destination.mkdirs()
+                } else if (entry.isFile) {
+                    fileCount++
+                    if (fileCount > maxZipEntries) {
+                        throw SecurityException("Import directory exceeds maximum file count ($maxZipEntries)")
+                    }
+                    destination.parentFile?.mkdirs()
+                    totalBytesCopied += entry.inputStream().use { input ->
+                        copyStreamToFile(
+                            input = input,
+                            target = destination,
+                            remainingBytes = maxZipUncompressedBytes - totalBytesCopied,
+                        )
+                    }
+                }
             }
-        }
     }
 
     private fun resolveAttachmentFile(
@@ -895,11 +920,22 @@ class HomeboxImportCoordinator(
         if (!tempDir.exists() && !tempDir.mkdirs() && !tempDir.exists()) {
             throw IllegalStateException("Unable to create import temp directory: $tempDir")
         }
+        sweepExpiredStagedDirs()
         val dir = File(tempDir, token)
         if (!dir.mkdirs()) {
             throw IllegalStateException("Unable to create staged import directory: $dir")
         }
         return dir
+    }
+
+    private fun sweepExpiredStagedDirs() {
+        val cutoff = clock() - STAGED_DIR_TTL_MS
+        val children = tempDir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory && TOKEN_REGEX.matches(child.name) && child.lastModified() < cutoff) {
+                child.deleteRecursively()
+            }
+        }
     }
 
     private fun resolveStagedDir(stagedToken: String): File {
@@ -916,15 +952,21 @@ class HomeboxImportCoordinator(
 
     private fun newToken(): String = UUID.randomUUID().toString().lowercase()
 
-    private fun copyStreamToFile(input: InputStream, target: File) {
+    private fun copyStreamToFile(input: InputStream, target: File, remainingBytes: Long): Long {
+        var written = 0L
         FileOutputStream(target).use { output ->
             val buffer = ByteArray(COPY_BUFFER_BYTES)
             while (true) {
                 val read = input.read(buffer)
                 if (read == -1) break
+                written += read
+                if (written > remainingBytes) {
+                    throw SecurityException("Import exceeds maximum size ($maxZipUncompressedBytes bytes)")
+                }
                 output.write(buffer, 0, read)
             }
         }
+        return written
     }
 
     private fun String.normalizeKey(): String = trim().lowercase()
@@ -955,6 +997,7 @@ class HomeboxImportCoordinator(
     companion object {
         const val DEFAULT_MAX_ZIP_UNCOMPRESSED_BYTES: Long = 512L * 1024 * 1024
         const val DEFAULT_MAX_ZIP_ENTRIES: Int = 10_000
+        private const val STAGED_DIR_TTL_MS: Long = 60L * 60L * 1000L
         private const val STAGED_CSV_NAME = "source.csv"
         private const val EXTRACTED_DIR_NAME = "extracted"
         private const val COPY_BUFFER_BYTES = 64 * 1024

@@ -30,11 +30,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import java.io.FileNotFoundException
 import java.net.BindException
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 data class LanServerState(
@@ -77,7 +80,7 @@ class LanServerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopServerAndSelf()
+            stopServerAndSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -98,13 +101,13 @@ class LanServerService : Service() {
                 port = requestedPort,
                 error = "Server dependencies are not initialized",
             )
-            stopServerAndSelf()
+            stopServerAndSelf(startId)
             return START_NOT_STICKY
         }
 
         synchronized(serverLock) {
             startJob = serviceScope.launch {
-                startEmbeddedServer(requestedPort, deps)
+                startEmbeddedServer(requestedPort, startId, deps)
             }
         }
         return START_NOT_STICKY
@@ -116,7 +119,14 @@ class LanServerService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun startEmbeddedServer(requestedPort: Int, deps: LanServerDependencies) {
+    private suspend fun startEmbeddedServer(requestedPort: Int, startId: Int, deps: LanServerDependencies) {
+        val stopLatch = pendingStopLatch
+        if (stopLatch != null) {
+            runInterruptible {
+                stopLatch.await(1_500L, TimeUnit.MILLISECONDS)
+            }
+        }
+
         val manager = PairingManager(repository = deps.repository, clock = deps.clock)
         val assetProvider = deps.lanUiAssetProvider ?: androidLanUiAssetProvider(applicationContext.assets)
 
@@ -126,11 +136,11 @@ class LanServerService : Service() {
             try {
                 createAndStartServer(0, deps, manager, assetProvider)
             } catch (e: Exception) {
-                handleStartFailure(requestedPort, e)
+                handleStartFailure(requestedPort, startId, e)
                 return
             }
         } catch (e: Exception) {
-            handleStartFailure(requestedPort, e)
+            handleStartFailure(requestedPort, startId, e)
             return
         }
 
@@ -185,7 +195,7 @@ class LanServerService : Service() {
         }
     }
 
-    private fun handleStartFailure(requestedPort: Int, error: Throwable) {
+    private fun handleStartFailure(requestedPort: Int, startId: Int, error: Throwable) {
         val shouldUpdate = synchronized(serverLock) {
             if (stopped) {
                 false
@@ -201,7 +211,7 @@ class LanServerService : Service() {
             error = error.message ?: "Failed to start LAN server",
         )
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(startId)
     }
 
     private fun createAndStartServer(
@@ -222,10 +232,10 @@ class LanServerService : Service() {
             )
         }.start(wait = false)
 
-    private fun stopServerAndSelf() {
+    private fun stopServerAndSelf(startId: Int) {
         stopEmbeddedServer()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(startId)
     }
 
     private fun stopEmbeddedServer() {
@@ -239,8 +249,19 @@ class LanServerService : Service() {
             current
         }
         if (activeServer != null) {
+            val latch = CountDownLatch(1)
+            pendingStopLatch = latch
             Thread(
-                { activeServer.stop(gracePeriodMillis = 500L, timeoutMillis = 1_500L) },
+                {
+                    try {
+                        activeServer.stop(gracePeriodMillis = 500L, timeoutMillis = 1_500L)
+                    } finally {
+                        latch.countDown()
+                        if (pendingStopLatch === latch) {
+                            pendingStopLatch = null
+                        }
+                    }
+                },
                 "lan-server-stop",
             ).start()
         }
@@ -318,6 +339,9 @@ class LanServerService : Service() {
         @Volatile
         private var activePairingManager: PairingManager? = null
 
+        @Volatile
+        private var pendingStopLatch: CountDownLatch? = null
+
         fun start(context: Context, port: Int = DEFAULT_PORT) {
             val intent = Intent(context, LanServerService::class.java).apply {
                 action = ACTION_START
@@ -327,10 +351,7 @@ class LanServerService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, LanServerService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            context.stopService(Intent(context, LanServerService::class.java))
         }
 
         fun regeneratePin(): PairingPin? {

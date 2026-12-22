@@ -166,13 +166,14 @@ fun LabelsScreen(
                 }
             }
 
+            val labelsError = state.labelsError
             when {
                 state.labelsLoading -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 }
-                state.labelsError != null && state.labels.isEmpty() -> {
+                labelsError != null && state.labels.isEmpty() -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -180,7 +181,7 @@ fun LabelsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(state.labelsError!!, style = MaterialTheme.typography.titleMedium)
+                        Text(labelsError, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = viewModel::retryLabels) { Text("Retry") }
                     }

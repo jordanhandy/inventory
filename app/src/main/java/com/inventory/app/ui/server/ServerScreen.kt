@@ -179,23 +179,25 @@ fun ServerScreen(
                 }
             }
 
-            if (state.running && state.url != null) {
+            val url = state.url
+            if (state.running && url != null) {
                 item(key = "url-qr-card") {
                     ConnectionQrCard(
-                        url = state.url!!,
+                        url = url,
                         onCopyUrl = {
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Inventory Server URL", state.url))
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Inventory Server URL", url))
                             scope.launch { snackbarHostState.showSnackbar("URL copied") }
                         },
                     )
                 }
             }
 
-            if (state.running && state.pin != null) {
+            val pin = state.pin
+            if (state.running && pin != null) {
                 item(key = "pin-card") {
                     PairingPinCard(
-                        pin = state.pin!!,
+                        pin = pin,
                         countdown = state.formattedPinCountdown,
                         expired = state.pinExpired,
                         onRegenerate = viewModel::regeneratePin,
