@@ -17,14 +17,15 @@ import com.inventory.app.model.StoredBlob
 import com.inventory.app.model.ThumbnailGenerator
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.PartData
 import io.ktor.http.content.forEachPart
+import io.ktor.http.decodeURLPart
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
-import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.http.content.LocalFileContent
 import io.ktor.server.plugins.BadRequestException
@@ -34,13 +35,16 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.header
-import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveMultipart
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
+import io.ktor.server.routing.RouteSelector
+import io.ktor.server.routing.RouteSelectorEvaluation
+import io.ktor.server.routing.RoutingNode
+import io.ktor.server.routing.RoutingResolveContext
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
@@ -166,111 +170,117 @@ fun Application.inventoryServerModule(
         }
     }
 
-    val sessionAuthPlugin = createApplicationPlugin("InventorySessionAuth") {
-        onCall { call ->
-            val path = normalizePath(call.request.path())
-            if (!isApiPath(path) || isPublicApiRoute(call.request.httpMethod, path)) {
-                return@onCall
-            }
-            val token = extractAuthToken(call)
-            val session = token?.let { pairingManager.authenticate(it) }
-            if (session == null) {
-                call.respond(
-                    HttpStatusCode.Unauthorized,
-                    ApiErrorResponse("Authentication required", "unauthorized"),
-                )
-                return@onCall
-            }
-            call.attributes.put(AuthenticatedSessionKey, session)
-        }
-    }
-    install(sessionAuthPlugin)
-
     routing {
         route(API_PREFIX) {
             get("/health") {
                 call.respond(HealthResponse(serverTime = clock()))
             }
 
-            route("/auth") {
-                post("/pair") {
-                    val req = call.receive<PairRequest>()
-                    val clientIp = call.request.local.remoteAddress
-                    when (val result = pairingManager.pair(req.pin, req.clientLabel, clientIp)) {
-                        is PairResult.Success -> {
-                            call.response.cookies.append(
-                                name = SESSION_COOKIE_NAME,
-                                value = result.token,
-                                path = "/",
-                                httpOnly = true,
-                                extensions = mapOf("SameSite" to "Strict"),
-                            )
-                            val sessionDto = result.session.toDto()
-                            call.respond(
-                                HttpStatusCode.OK,
-                                PairResponse(
-                                    token = result.token,
-                                    sessionId = sessionDto.id,
-                                    session = sessionDto,
-                                ),
-                            )
-                        }
-                        is PairResult.InvalidPin -> {
-                            call.respond(
-                                HttpStatusCode.Unauthorized,
-                                ApiErrorResponse("Invalid PIN", "invalid_pin"),
-                            )
-                        }
-                        PairResult.ExpiredPin -> {
-                            call.respond(
-                                HttpStatusCode.Unauthorized,
-                                ApiErrorResponse("PIN expired", "expired_pin"),
-                            )
-                        }
-                        is PairResult.RateLimited -> {
-                            call.response.header(HttpHeaders.RetryAfter, result.retryAfterSeconds.toString())
-                            call.respond(
-                                HttpStatusCode.TooManyRequests,
-                                ApiErrorResponse(
-                                    error = "Too many failed pairing attempts",
-                                    code = "rate_limited",
-                                    retryAfterSeconds = result.retryAfterSeconds,
-                                ),
-                            )
-                        }
+            post("/auth/pair") {
+                val req = call.receive<PairRequest>()
+                val clientIp = call.request.local.remoteAddress
+                when (val result = pairingManager.pair(req.pin, req.clientLabel, clientIp)) {
+                    is PairResult.Success -> {
+                        call.response.cookies.append(
+                            name = SESSION_COOKIE_NAME,
+                            value = result.token,
+                            path = "/",
+                            httpOnly = true,
+                            extensions = mapOf("SameSite" to "Strict"),
+                        )
+                        val sessionDto = result.session.toDto()
+                        call.respond(
+                            HttpStatusCode.OK,
+                            PairResponse(
+                                token = result.token,
+                                sessionId = sessionDto.id,
+                                session = sessionDto,
+                            ),
+                        )
                     }
-                }
-
-                post("/logout") {
-                    val session = call.attributes[AuthenticatedSessionKey]
-                    repository.revokeSession(session.id)
-                    call.response.cookies.append(
-                        name = SESSION_COOKIE_NAME,
-                        value = "",
-                        path = "/",
-                        maxAge = 0L,
-                        httpOnly = true,
-                        extensions = mapOf("SameSite" to "Strict"),
-                    )
-                    call.respond(HttpStatusCode.NoContent)
-                }
-
-                get("/sessions") {
-                    val sessions = repository.listSessions(includeRevoked = false).map { it.toDto() }
-                    call.respond(SessionsResponse(sessions = sessions))
-                }
-
-                delete("/sessions/{id}") {
-                    val id = call.requireParam("id")
-                    val existing = repository.listSessions(includeRevoked = true).firstOrNull { it.id == id }
-                    if (existing == null) {
-                        call.respond(HttpStatusCode.NotFound, ApiErrorResponse("Session not found", "not_found"))
-                        return@delete
+                    is PairResult.InvalidPin -> {
+                        call.respond(
+                            HttpStatusCode.Unauthorized,
+                            ApiErrorResponse("Invalid PIN", "invalid_pin"),
+                        )
                     }
-                    repository.revokeSession(id)
-                    call.respond(HttpStatusCode.NoContent)
+                    PairResult.ExpiredPin -> {
+                        call.respond(
+                            HttpStatusCode.Unauthorized,
+                            ApiErrorResponse("PIN expired", "expired_pin"),
+                        )
+                    }
+                    is PairResult.RateLimited -> {
+                        call.response.header(HttpHeaders.RetryAfter, result.retryAfterSeconds.toString())
+                        call.respond(
+                            HttpStatusCode.TooManyRequests,
+                            ApiErrorResponse(
+                                error = "Too many failed pairing attempts",
+                                code = "rate_limited",
+                                retryAfterSeconds = result.retryAfterSeconds,
+                            ),
+                        )
+                    }
                 }
             }
+
+            // Protected API routes: createChild(Transparent) produces a distinct child RoutingNode
+            // (unlike route("") which returns `this` in Ktor). Calling intercept on RoutingNode
+            // directly (not Route, which does not extend ApplicationCallPipeline) keeps auth
+            // scoped strictly off public /health and /auth/pair. Runs after URL-decoded routing
+            // and calls finish() so unauthenticated mutations never execute.
+            val protectedApi = (this as RoutingNode).createChild(
+                object : RouteSelector() {
+                    override suspend fun evaluate(
+                        context: RoutingResolveContext,
+                        segmentIndex: Int,
+                    ): RouteSelectorEvaluation = RouteSelectorEvaluation.Transparent
+                },
+            )
+            protectedApi.intercept(ApplicationCallPipeline.Call) {
+                val token = extractAuthToken(call)
+                val session = token?.let { pairingManager.authenticate(it) }
+                if (session == null) {
+                    call.respond(
+                        HttpStatusCode.Unauthorized,
+                        ApiErrorResponse("Authentication required", "unauthorized"),
+                    )
+                    finish()
+                    return@intercept
+                }
+                call.attributes.put(AuthenticatedSessionKey, session)
+            }
+            protectedApi.apply {
+                route("/auth") {
+                    post("/logout") {
+                        val session = call.attributes[AuthenticatedSessionKey]
+                        repository.revokeSession(session.id)
+                        clearSessionCookie(call)
+                        call.respond(HttpStatusCode.NoContent)
+                    }
+
+                    get("/sessions") {
+                        val sessions = repository.listSessions(includeRevoked = false).map { it.toDto() }
+                        call.respond(SessionsResponse(sessions = sessions))
+                    }
+
+                    delete("/sessions") {
+                        repository.revokeAllSessions()
+                        clearSessionCookie(call)
+                        call.respond(HttpStatusCode.NoContent)
+                    }
+
+                    delete("/sessions/{id}") {
+                        val id = call.requireParam("id")
+                        val existing = repository.listSessions(includeRevoked = true).firstOrNull { it.id == id }
+                        if (existing == null) {
+                            call.respond(HttpStatusCode.NotFound, ApiErrorResponse("Session not found", "not_found"))
+                            return@delete
+                        }
+                        repository.revokeSession(id)
+                        call.respond(HttpStatusCode.NoContent)
+                    }
+                }
 
             route("/items") {
                 get {
@@ -801,17 +811,18 @@ fun Application.inventoryServerModule(
                     mediaBytes = mediaBytes,
                     availableStorageBytes = availableBytes,
                 )
-                call.respond(
-                    StatsDto(
-                        itemCount = stats.itemCount,
-                        locationCount = stats.locationCount,
-                        labelCount = stats.labelCount,
-                        attachmentCount = stats.attachmentCount,
-                        mediaBytes = stats.mediaBytes,
-                        availableStorageBytes = stats.availableStorageBytes,
-                        syncVersion = repository.currentSyncVersion(),
-                    ),
-                )
+                    call.respond(
+                        StatsDto(
+                            itemCount = stats.itemCount,
+                            locationCount = stats.locationCount,
+                            labelCount = stats.labelCount,
+                            attachmentCount = stats.attachmentCount,
+                            mediaBytes = stats.mediaBytes,
+                            availableStorageBytes = stats.availableStorageBytes,
+                            syncVersion = repository.currentSyncVersion(),
+                        ),
+                    )
+                }
             }
         }
 
@@ -855,6 +866,7 @@ private suspend fun ApplicationCall.serveBlobWithEtag(
 ) {
     response.header(HttpHeaders.ETag, etag)
     response.header(HttpHeaders.AcceptRanges, "bytes")
+    response.header("X-Content-Type-Options", "nosniff")
     val ifNoneMatch = request.header(HttpHeaders.IfNoneMatch)
     if (ifNoneMatch != null && matchesEtag(ifNoneMatch, etag)) {
         respond(HttpStatusCode.NotModified)
@@ -867,9 +879,35 @@ private suspend fun ApplicationCall.serveBlobWithEtag(
             .replace("\"", "'")
             .replace("/", "_")
             .replace("\\", "_")
-        response.header(HttpHeaders.ContentDisposition, "inline; filename=\"$safeName\"")
+        val disposition = if (isSafeInlineMimeType(contentType)) "inline" else "attachment"
+        response.header(HttpHeaders.ContentDisposition, "$disposition; filename=\"$safeName\"")
     }
     respond(LocalFileContent(file, contentType))
+}
+
+private val SAFE_INLINE_MIME_TYPES = setOf(
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/heic",
+    "application/pdf",
+)
+
+private fun isSafeInlineMimeType(contentType: ContentType): Boolean {
+    val mime = contentType.withoutParameters().toString().lowercase()
+    return mime in SAFE_INLINE_MIME_TYPES || mime.startsWith("video/")
+}
+
+private fun clearSessionCookie(call: ApplicationCall) {
+    call.response.cookies.append(
+        name = SESSION_COOKIE_NAME,
+        value = "",
+        path = "/",
+        maxAge = 0L,
+        httpOnly = true,
+        extensions = mapOf("SameSite" to "Strict"),
+    )
 }
 
 private fun extractAuthToken(call: ApplicationCall): String? {
@@ -886,16 +924,17 @@ private fun extractAuthToken(call: ApplicationCall): String? {
 }
 
 private fun normalizePath(rawPath: String): String {
-    val collapsed = rawPath.replace(Regex("/+"), "/")
+    val decoded = try {
+        rawPath.decodeURLPart()
+    } catch (_: IllegalArgumentException) {
+        rawPath
+    }
+    val collapsed = decoded.replace(Regex("/+"), "/")
     return if (collapsed.length > 1 && collapsed.endsWith("/")) collapsed.trimEnd('/') else collapsed
 }
 
 private fun isApiPath(normalizedPath: String): Boolean =
     normalizedPath == API_PREFIX || normalizedPath.startsWith("$API_PREFIX/")
-
-private fun isPublicApiRoute(method: HttpMethod, normalizedPath: String): Boolean =
-    (normalizedPath == "$API_PREFIX/health" && (method == HttpMethod.Get || method == HttpMethod.Head)) ||
-        (normalizedPath == "$API_PREFIX/auth/pair" && method == HttpMethod.Post)
 
 internal fun isSafeAssetPath(segments: List<String>): Boolean =
     segments.all { segment ->

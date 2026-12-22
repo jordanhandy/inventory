@@ -307,7 +307,13 @@ class LanServerApiTest {
 
             assertEquals(
                 HttpStatusCode.Unauthorized,
-                client.get("/api/v1/auth/sessions/$sessionA") {
+                client.get("/api/v1/auth/sessions") {
+                    header(HttpHeaders.Authorization, "Bearer $tokenA")
+                }.status,
+            )
+            assertEquals(
+                HttpStatusCode.Unauthorized,
+                client.delete("/api/v1/auth/sessions/$sessionA") {
                     header(HttpHeaders.Authorization, "Bearer $tokenA")
                 }.status,
             )
@@ -651,5 +657,117 @@ class LanServerApiTest {
 
             val freshIp = pairingManager.pair(validPin, "Legit Client", "192.168.1.200")
             assertTrue("Expected global RateLimited for fresh IP, got $freshIp", freshIp is PairResult.RateLimited)
+        }
+
+    @Test
+    fun `unauthenticated mutations and percent-encoded API paths are rejected without side effects`() =
+        testServer {
+            val (token, _) = pairClient()
+            val createResp = client.post("/api/v1/items") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody("""{"name":"Protected Item"}""")
+            }
+            assertEquals(HttpStatusCode.Created, createResp.status)
+            val itemId = json.parseToJsonElement(createResp.bodyAsText()).jsonObject["id"]!!.jsonPrimitive.content
+
+            // Unauthenticated DELETE must return 401 and leave item intact.
+            val unauthDelete = client.delete("/api/v1/items/$itemId")
+            assertEquals(HttpStatusCode.Unauthorized, unauthDelete.status)
+            assertNotNull("Unauthenticated DELETE must not remove item", repository.getItem(itemId))
+
+            // Unauthenticated POST must return 401 and not create an item.
+            val unauthCreate = client.post("/api/v1/items") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"name":"Should Not Exist"}""")
+            }
+            assertEquals(HttpStatusCode.Unauthorized, unauthCreate.status)
+            assertEquals(1, repository.listItems().size)
+
+            // Percent-encoded API paths must still be blocked by auth with 401.
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/%61pi/v1/items").status)
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v%31/items").status)
+        }
+
+    @Test
+    fun `active content attachments serve nosniff and attachment disposition`() =
+        testServer {
+            val (token, _) = pairClient()
+            val auth = "Bearer $token"
+
+            val itemResp = client.post("/api/v1/items") {
+                header(HttpHeaders.Authorization, auth)
+                contentType(ContentType.Application.Json)
+                setBody("""{"name":"Manuals"}""")
+            }
+            val itemId = json.parseToJsonElement(itemResp.bodyAsText()).jsonObject["id"]!!.jsonPrimitive.content
+
+            suspend fun upload(filename: String, mime: String, bytes: ByteArray): String {
+                val resp = client.post("/api/v1/items/$itemId/attachments") {
+                    header(HttpHeaders.Authorization, auth)
+                    setBody(
+                        MultiPartFormDataContent(
+                            formData {
+                                append(
+                                    "file",
+                                    bytes,
+                                    Headers.build {
+                                        append(HttpHeaders.ContentType, mime)
+                                        append(HttpHeaders.ContentDisposition, """filename="$filename"""")
+                                    },
+                                )
+                            },
+                        ),
+                    )
+                }
+                assertEquals(HttpStatusCode.Created, resp.status)
+                return json.parseToJsonElement(resp.bodyAsText()).jsonObject["id"]!!.jsonPrimitive.content
+            }
+
+            val htmlId = upload("page.html", "text/html", "<script>alert(1)</script>".toByteArray())
+            val svgId = upload("icon.svg", "image/svg+xml", "<svg onload='alert(1)'/>".toByteArray())
+            val jpgId = upload("photo.jpg", "image/jpeg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+
+            for (id in listOf(htmlId, svgId)) {
+                val resp = client.get("/api/v1/attachments/$id/content") {
+                    header(HttpHeaders.Cookie, "inv_session=$token")
+                }
+                assertEquals(HttpStatusCode.OK, resp.status)
+                assertEquals("nosniff", resp.headers["X-Content-Type-Options"])
+                val disposition = resp.headers[HttpHeaders.ContentDisposition].orEmpty()
+                assertTrue("Expected attachment disposition, got: $disposition", disposition.startsWith("attachment;"))
+            }
+
+            val jpgResp = client.get("/api/v1/attachments/$jpgId/content") {
+                header(HttpHeaders.Cookie, "inv_session=$token")
+            }
+            assertEquals(HttpStatusCode.OK, jpgResp.status)
+            assertEquals("nosniff", jpgResp.headers["X-Content-Type-Options"])
+            val jpgDisposition = jpgResp.headers[HttpHeaders.ContentDisposition].orEmpty()
+            assertTrue("Expected inline disposition for jpeg, got: $jpgDisposition", jpgDisposition.startsWith("inline;"))
+        }
+
+    @Test
+    fun `delete all sessions revokes every session and clears cookie`() =
+        testServer {
+            val (tokenA, _) = pairClient("Laptop A")
+            val (tokenB, _) = pairClient("Laptop B")
+
+            val revokeAll = client.delete("/api/v1/auth/sessions") {
+                header(HttpHeaders.Cookie, "inv_session=$tokenA")
+            }
+            assertEquals(HttpStatusCode.NoContent, revokeAll.status)
+            val clearedCookie = revokeAll.headers[HttpHeaders.SetCookie].orEmpty()
+            assertTrue(clearedCookie.contains("inv_session="))
+            assertTrue(clearedCookie.contains("Max-Age=0", ignoreCase = true))
+
+            assertEquals(
+                HttpStatusCode.Unauthorized,
+                client.get("/api/v1/items") { header(HttpHeaders.Authorization, "Bearer $tokenA") }.status,
+            )
+            assertEquals(
+                HttpStatusCode.Unauthorized,
+                client.get("/api/v1/items") { header(HttpHeaders.Authorization, "Bearer $tokenB") }.status,
+            )
         }
 }

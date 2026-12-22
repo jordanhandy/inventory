@@ -34,6 +34,7 @@ import java.io.FileNotFoundException
 import java.net.BindException
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.net.SocketException
 import kotlin.coroutines.coroutineContext
 
 data class LanServerState(
@@ -125,25 +126,11 @@ class LanServerService : Service() {
             try {
                 createAndStartServer(0, deps, manager, assetProvider)
             } catch (e: Exception) {
-                activePairingManager = null
-                _state.value = LanServerState(
-                    running = false,
-                    port = requestedPort,
-                    error = e.message ?: "Failed to start LAN server",
-                )
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                handleStartFailure(requestedPort, e)
                 return
             }
         } catch (e: Exception) {
-            activePairingManager = null
-            _state.value = LanServerState(
-                running = false,
-                port = requestedPort,
-                error = e.message ?: "Failed to start LAN server",
-            )
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            handleStartFailure(requestedPort, e)
             return
         }
 
@@ -170,19 +157,51 @@ class LanServerService : Service() {
         val activeUrl = lanAddress?.let { "http://${it.hostAddress}:$boundPort" }
         val pin = manager.currentPin()
 
-        _state.value = LanServerState(
-            running = true,
-            url = activeUrl,
-            port = boundPort,
-            pin = pin.pin,
-            pinExpiresAt = pin.expiresAt,
-            onWifi = lanAddress?.onWifi == true,
-            error = null,
-        )
+        val shouldNotify = synchronized(serverLock) {
+            if (stopped || server !== engine) {
+                false
+            } else {
+                _state.value = LanServerState(
+                    running = true,
+                    url = activeUrl,
+                    port = boundPort,
+                    pin = pin.pin,
+                    pinExpiresAt = pin.expiresAt,
+                    onWifi = lanAddress?.onWifi == true,
+                    error = null,
+                )
+                true
+            }
+        }
+        if (!shouldNotify) return
 
         val contentText = activeUrl ?: getString(R.string.lan_server_no_wifi)
+        val notification = buildNotification(contentText)
         val managerService = getSystemService(NotificationManager::class.java)
-        managerService?.notify(NOTIFICATION_ID, buildNotification(contentText))
+        synchronized(serverLock) {
+            if (!stopped && server === engine) {
+                managerService?.notify(NOTIFICATION_ID, notification)
+            }
+        }
+    }
+
+    private fun handleStartFailure(requestedPort: Int, error: Throwable) {
+        val shouldUpdate = synchronized(serverLock) {
+            if (stopped) {
+                false
+            } else {
+                activePairingManager = null
+                true
+            }
+        }
+        if (!shouldUpdate) return
+        _state.value = LanServerState(
+            running = false,
+            port = requestedPort,
+            error = error.message ?: "Failed to start LAN server",
+        )
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun createAndStartServer(
@@ -358,26 +377,34 @@ internal fun discoverLanAddress(): LanAddress? {
     val excludedPrefixes = listOf("rmnet", "ccmni", "pdp", "tun", "ppp")
     var fallback: LanAddress? = null
 
-    val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-    while (interfaces.hasMoreElements()) {
-        val iface = interfaces.nextElement()
-        if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
-        val name = iface.name.orEmpty().lowercase()
-        val isPreferred = preferredPrefixes.any { name.startsWith(it) }
-        val isExcluded = excludedPrefixes.any { name.startsWith(it) }
+    val interfaces = try {
+        NetworkInterface.getNetworkInterfaces()
+    } catch (_: SocketException) {
+        null
+    } ?: return null
+    try {
+        while (interfaces.hasMoreElements()) {
+            val iface = interfaces.nextElement()
+            if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
+            val name = iface.name.orEmpty().lowercase()
+            val isPreferred = preferredPrefixes.any { name.startsWith(it) }
+            val isExcluded = excludedPrefixes.any { name.startsWith(it) }
 
-        val addrs = iface.inetAddresses
-        while (addrs.hasMoreElements()) {
-            val addr = addrs.nextElement()
-            if (addr !is Inet4Address || addr.isLoopbackAddress) continue
-            val host = addr.hostAddress ?: continue
-            if (isPreferred && addr.isSiteLocalAddress) {
-                return LanAddress(hostAddress = host, onWifi = true)
-            }
-            if (!isExcluded && fallback == null && addr.isSiteLocalAddress) {
-                fallback = LanAddress(hostAddress = host, onWifi = isPreferred)
+            val addrs = iface.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val addr = addrs.nextElement()
+                if (addr !is Inet4Address || addr.isLoopbackAddress) continue
+                val host = addr.hostAddress ?: continue
+                if (isPreferred && addr.isSiteLocalAddress) {
+                    return LanAddress(hostAddress = host, onWifi = true)
+                }
+                if (!isExcluded && fallback == null && addr.isSiteLocalAddress) {
+                    fallback = LanAddress(hostAddress = host, onWifi = isPreferred)
+                }
             }
         }
+    } catch (_: SocketException) {
+        return fallback
     }
     return fallback
 }
