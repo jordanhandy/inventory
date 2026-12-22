@@ -36,6 +36,10 @@ class FakeInventoryRepository : InventoryRepository {
 
     var failNextObserveItems: Throwable? = null
     var failNextObserveLocations: Throwable? = null
+    var failNextObserveLabels: Throwable? = null
+    var failNextObserveSessions: Throwable? = null
+    var failNextGetStorageStats: Throwable? = null
+    var failNextRevokeSession: Throwable? = null
     var failNextBulkAction: Throwable? = null
 
     override suspend fun currentSyncVersion(): Long = syncVersion
@@ -221,8 +225,14 @@ class FakeInventoryRepository : InventoryRepository {
         locations.value = locations.value + (locationId to existing.copy(deletedAt = now, updatedAt = now, syncVersion = nextVersion()))
     }
 
-    override fun observeLabels(): Flow<List<Label>> =
-        labels.map { map -> map.values.filter { it.deletedAt == null }.sortedBy { it.name } }
+    override fun observeLabels(): Flow<List<Label>> {
+        val failure = failNextObserveLabels
+        if (failure != null) {
+            failNextObserveLabels = null
+            return flow { throw failure }
+        }
+        return labels.map { map -> map.values.filter { it.deletedAt == null }.sortedBy { it.name } }
+    }
 
     override suspend fun listLabels(updatedSince: Long?): List<Label> =
         labels.value.values
@@ -318,8 +328,14 @@ class FakeInventoryRepository : InventoryRepository {
     override suspend fun listReferencedBlobHashes(): Set<String> =
         attachments.value.values.map { it.sha256 }.toSet()
 
-    override fun observeSessions(): Flow<List<ServerSession>> =
-        sessions.map { map -> map.values.filter { !it.isRevoked } }
+    override fun observeSessions(): Flow<List<ServerSession>> {
+        val failure = failNextObserveSessions
+        if (failure != null) {
+            failNextObserveSessions = null
+            return flow { throw failure }
+        }
+        return sessions.map { map -> map.values.filter { !it.isRevoked }.sortedByDescending { it.lastUsedAt } }
+    }
 
     override suspend fun listSessions(includeRevoked: Boolean): List<ServerSession> =
         sessions.value.values.filter { includeRevoked || !it.isRevoked }
@@ -333,13 +349,35 @@ class FakeInventoryRepository : InventoryRepository {
 
     override suspend fun findActiveSessionByTokenHash(tokenHash: String): ServerSession? = null
     override suspend fun touchSession(sessionId: String) {}
-    override suspend fun revokeSession(sessionId: String) {}
-    override suspend fun revokeAllSessions() {}
+    override suspend fun revokeSession(sessionId: String) {
+        failNextRevokeSession?.let {
+            failNextRevokeSession = null
+            throw it
+        }
+        val existing = sessions.value[sessionId] ?: return
+        if (existing.isRevoked) return
+        sessions.value = sessions.value + (sessionId to existing.copy(revokedAt = ++nowMs))
+    }
+
+    override suspend fun revokeAllSessions() {
+        failNextRevokeSession?.let {
+            failNextRevokeSession = null
+            throw it
+        }
+        val now = ++nowMs
+        sessions.value = sessions.value.mapValues { (_, session) ->
+            if (session.isRevoked) session else session.copy(revokedAt = now)
+        }
+    }
 
     override suspend fun <T> runInTransaction(block: suspend () -> T): T = block()
 
-    override suspend fun getStorageStats(mediaBytes: Long, availableStorageBytes: Long): StorageStats =
-        StorageStats(
+    override suspend fun getStorageStats(mediaBytes: Long, availableStorageBytes: Long): StorageStats {
+        failNextGetStorageStats?.let {
+            failNextGetStorageStats = null
+            throw it
+        }
+        return StorageStats(
             itemCount = items.value.values.count { it.deletedAt == null },
             locationCount = locations.value.values.count { it.deletedAt == null },
             labelCount = labels.value.values.count { it.deletedAt == null },
@@ -347,6 +385,7 @@ class FakeInventoryRepository : InventoryRepository {
             mediaBytes = mediaBytes,
             availableStorageBytes = availableStorageBytes,
         )
+    }
 
     private fun filterItems(
         query: ItemQuery,
@@ -412,6 +451,8 @@ class FakeInventoryRepository : InventoryRepository {
 
 class FakeMediaBlobStore(private val rootDir: File) : MediaBlobStore {
     var failNextPut: Throwable? = null
+    var mediaBytes: Long = 0L
+    var availableStorageBytesValue: Long = 100L * 1024 * 1024
 
     override suspend fun put(input: InputStream, expectedSizeBytes: Long?): StoredBlob {
         failNextPut?.let {
@@ -432,8 +473,8 @@ class FakeMediaBlobStore(private val rootDir: File) : MediaBlobStore {
     override fun fileFor(sha256: String): File = File(rootDir, "media/$sha256")
     override fun thumbFileFor(sha256: String): File = File(rootDir, "thumbs/$sha256.jpg")
     override suspend fun deleteUnreferenced(referencedHashes: Set<String>): Int = 0
-    override suspend fun totalMediaBytes(): Long = 0L
-    override fun availableStorageBytes(): Long = 100L * 1024 * 1024
+    override suspend fun totalMediaBytes(): Long = mediaBytes
+    override fun availableStorageBytes(): Long = availableStorageBytesValue
 }
 
 class FakeThumbnailGenerator : ThumbnailGenerator {
