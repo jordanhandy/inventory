@@ -1,0 +1,24 @@
+# Handoff (local only — never commit)
+docs/HANDOFF.md
+
+# Android / Gradle
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.jks
+*.keystore
+
+# macOS / OS
+.DS_Store
+Thumbs.db
