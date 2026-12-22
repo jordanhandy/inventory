@@ -1,0 +1,182 @@
+package com.inventory.app.server
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.inventory.app.data.InventoryDatabase
+import com.inventory.app.data.RoomInventoryRepository
+import com.inventory.app.importer.HomeboxImportCoordinator
+import com.inventory.app.media.LocalMediaBlobStore
+import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.MediaMetadata
+import com.inventory.app.model.ThumbnailGenerator
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class LanWebUiAssetTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var db: InventoryDatabase
+    private lateinit var repository: RoomInventoryRepository
+    private lateinit var blobStore: LocalMediaBlobStore
+    private lateinit var importCoordinator: HomeboxImportCoordinator
+    private lateinit var pairingManager: PairingManager
+    private lateinit var assetDir: File
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = InventoryDatabase.inMemory(context)
+        repository = RoomInventoryRepository(db) { 1_000_000L }
+        blobStore = LocalMediaBlobStore(
+            rootDir = tempFolder.newFolder("media"),
+            freeSpaceProvider = { 500L * 1024 * 1024 },
+            minFreeBytes = 0L,
+        )
+        importCoordinator = HomeboxImportCoordinator(
+            repository = repository,
+            blobStore = blobStore,
+            thumbnailGenerator = object : ThumbnailGenerator {
+                override suspend fun generate(
+                    sourceFile: File,
+                    thumbOutputFile: File,
+                    kind: AttachmentKind,
+                    mimeType: String,
+                ): MediaMetadata = MediaMetadata()
+            },
+            tempDir = tempFolder.newFolder("import-staging"),
+            clock = { 1_000_000L },
+        )
+        pairingManager = PairingManager(repository = repository, clock = { 1_000_000L })
+        assetDir = resolveLanUiAssetDir()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun resolveLanUiAssetDir(): File {
+        val candidates = listOf(
+            File("src/main/assets/lan-ui"),
+            File("app/src/main/assets/lan-ui"),
+        )
+        return candidates.firstOrNull { it.isDirectory } ?: candidates.first()
+    }
+
+    private fun diskLanUiAssetProvider(): LanUiAssetProvider = LanUiAssetProvider { rawPath ->
+        val segments = rawPath.split('/')
+        if (!isSafeAssetPath(segments)) return@LanUiAssetProvider null
+        val target = File(assetDir, rawPath).canonicalFile
+        val root = assetDir.canonicalFile
+        if (!target.path.startsWith(root.path + File.separator) || !target.isFile) {
+            return@LanUiAssetProvider null
+        }
+        val contentType = when (target.extension.lowercase()) {
+            "html" -> "text/html; charset=utf-8"
+            "css" -> "text/css; charset=utf-8"
+            "js", "mjs" -> "application/javascript; charset=utf-8"
+            "json" -> "application/json; charset=utf-8"
+            "svg" -> "image/svg+xml"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "ico" -> "image/x-icon"
+            "woff2" -> "font/woff2"
+            else -> "application/octet-stream"
+        }
+        LanUiAsset(bytes = target.readBytes(), contentType = contentType)
+    }
+
+    private fun testServer(block: suspend ApplicationTestBuilder.() -> Unit) =
+        testApplication {
+            application {
+                inventoryServerModule(
+                    repository = repository,
+                    blobStore = blobStore,
+                    importCoordinator = importCoordinator,
+                    pairingManager = pairingManager,
+                    lanUiAssetProvider = diskLanUiAssetProvider(),
+                    clock = { 1_000_000L },
+                )
+            }
+            block()
+        }
+
+    @Test
+    fun `root returns offline HTML containing all required views with zero external URLs`() =
+        testServer {
+            val response = client.get("/")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("text/html; charset=utf-8", response.headers[HttpHeaders.ContentType])
+
+            val html = response.bodyAsText()
+            assertTrue("Expected <!doctype html>", html.contains("<!doctype html>", ignoreCase = true))
+            assertFalse("HTML must not contain http:// URLs", html.contains("http://", ignoreCase = true))
+            assertFalse("HTML must not contain https:// URLs", html.contains("https://", ignoreCase = true))
+            assertFalse("HTML must not contain protocol-relative URLs", Regex("""(href|src)\s*=\s*["']//""").containsMatchIn(html))
+
+            val lower = html.lowercase()
+            assertTrue("Missing pairing view", lower.contains("pairing") || lower.contains("view-pair"))
+            assertTrue("Missing items view", lower.contains("view-items"))
+            assertTrue("Missing locations view", lower.contains("view-locations"))
+            assertTrue("Missing labels view", lower.contains("view-labels"))
+            assertTrue("Missing import view", lower.contains("view-import"))
+            assertTrue("Missing sessions view", lower.contains("view-sessions"))
+            assertTrue("Missing stylesheet link", html.contains("/styles.css"))
+            assertTrue("Missing api.js script", html.contains("/api.js"))
+            assertTrue("Missing app.js script", html.contains("/app.js"))
+        }
+
+    @Test
+    fun `static CSS and JS assets return 200 with exact Content-Type and no external URLs`() =
+        testServer {
+            val expected = listOf(
+                "/styles.css" to "text/css; charset=utf-8",
+                "/api.js" to "application/javascript; charset=utf-8",
+                "/app.js" to "application/javascript; charset=utf-8",
+            )
+            for ((path, expectedType) in expected) {
+                val response = client.get(path)
+                assertEquals("Expected 200 for $path", HttpStatusCode.OK, response.status)
+                assertEquals("Unexpected Content-Type for $path", expectedType, response.headers[HttpHeaders.ContentType])
+                val body = response.bodyAsText()
+                assertTrue("Expected non-empty body for $path", body.isNotBlank())
+                assertFalse("$path must not contain http:// URLs", body.contains("http://", ignoreCase = true))
+                assertFalse("$path must not contain https:// URLs", body.contains("https://", ignoreCase = true))
+            }
+        }
+
+    @Test
+    fun `path traversal attempts are rejected`() =
+        testServer {
+            val paths = listOf(
+                "/../build.gradle.kts",
+                "/..%2F..%2Fetc/passwd",
+                "/%2e%2e/AndroidManifest.xml",
+            )
+            for (path in paths) {
+                val response = client.get(path)
+                assertTrue(
+                    "Expected 400 or 404 for $path, got ${response.status}",
+                    response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.NotFound,
+                )
+            }
+        }
+}

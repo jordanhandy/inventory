@@ -1,0 +1,2154 @@
+/* Inventory LAN Web UI — offline desktop client, XSS-safe DOM rendering */
+(function () {
+  'use strict';
+
+  const api = window.InventoryApi;
+  const PAGE_SIZE = 200;
+  const SESSION_ID_KEY = 'inv_session_id';
+  const VIEW_MODE_KEY = 'inv_view_mode';
+  const LABEL_SWATCHES = [
+    '#0f6b6e', '#2563eb', '#4f46e5', '#7c3aed', '#db2777',
+    '#dc2626', '#d97706', '#ca8a04', '#16a34a', '#475569',
+  ];
+  const SVG_NS = document.querySelector('svg')?.namespaceURI || '';
+
+  const ICON_PATHS = {
+    box: ['M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z', 'M4 7.5 12 12l8-4.5', 'M12 12v9'],
+    folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z'],
+    chevronRight: ['m9 18 6-6-6-6'],
+    chevronDown: ['m6 9 6 6 6-6'],
+    edit: ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z'],
+    trash: ['M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6'],
+    plus: ['M12 5v14', 'M5 12h14'],
+    video: ['M23 7l-7 5 7 5V7Z', 'M1 5h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H1V5Z'],
+    file: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z', 'M14 2v6h6'],
+    pdf: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z', 'M14 2v6h6', 'M9 15h6'],
+    download: ['M12 3v12', 'm7 10 5 5 5-5', 'M5 21h14'],
+    star: ['m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z'],
+    x: ['M18 6 6 18', 'M6 6l12 12'],
+  };
+
+  const state = {
+    authenticated: false,
+    currentSessionId: readStorage(sessionStorage, SESSION_ID_KEY),
+    activeView: 'items',
+    viewMode: readStorage(localStorage, VIEW_MODE_KEY) === 'grid' ? 'grid' : 'table',
+    sidebarCollapsed: false,
+    expandedLocIds: new Set(),
+    expandedManagerLocIds: new Set(),
+
+    locations: [],
+    labels: [],
+    items: [],
+    itemsOffset: 0,
+    hasMoreItems: false,
+    itemsRequestSeq: 0,
+    selectedItemIds: new Set(),
+
+    filters: {
+      q: '',
+      locationId: '',
+      labelId: '',
+      includeArchived: false,
+    },
+
+    editingItem: null,
+    editingItemLabelIds: new Set(),
+    queuedFiles: [],
+    viewerAttachments: [],
+    viewerIndex: 0,
+
+    editingLocationId: null,
+    editingLabelId: null,
+
+    importPreview: null,
+    importFilename: '',
+    lockoutTimer: null,
+    lockoutUntil: 0,
+    searchTimer: null,
+    dragDepth: 0,
+  };
+
+  // ==================== SAFE DOM HELPERS ====================
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function readStorage(store, key) {
+    try { return store.getItem(key) || ''; } catch (_) { return ''; }
+  }
+
+  function writeStorage(store, key, value) {
+    try {
+      if (value) store.setItem(key, value);
+      else store.removeItem(key);
+    } catch (_) {
+      // Ignore storage errors in private browsing.
+    }
+  }
+
+  function clear(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function safeUrl(raw) {
+    if (typeof raw !== 'string') return '';
+    if (raw.startsWith('/api/')) return raw;
+    return '';
+  }
+
+  function safeColorHex(raw) {
+    if (typeof raw === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(raw.trim())) {
+      return raw.trim();
+    }
+    return '#607D8B';
+  }
+
+  function contrastTextForHex(hex) {
+    const clean = safeColorHex(hex).slice(1);
+    let r, g, b;
+    if (clean.length === 3 || clean.length === 4) {
+      r = parseInt(clean[0] + clean[0], 16);
+      g = parseInt(clean[1] + clean[1], 16);
+      b = parseInt(clean[2] + clean[2], 16);
+    } else {
+      r = parseInt(clean.slice(0, 2), 16);
+      g = parseInt(clean.slice(2, 4), 16);
+      b = parseInt(clean.slice(4, 6), 16);
+    }
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.6 ? '#111827' : '#ffffff';
+  }
+
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      Object.entries(attrs).forEach(([k, v]) => {
+        if (v === undefined || v === null || v === false) return;
+        if (k === 'className') {
+          el.className = v;
+        } else if (k === 'textContent') {
+          el.textContent = String(v);
+        } else if (k === 'dataset' && typeof v === 'object') {
+          Object.entries(v).forEach(([dk, dv]) => { el.dataset[dk] = String(dv); });
+        } else if (k === 'style' && typeof v === 'object') {
+          Object.entries(v).forEach(([sk, sv]) => { el.style[sk] = String(sv); });
+        } else if (k.startsWith('on') && typeof v === 'function') {
+          el.addEventListener(k.slice(2).toLowerCase(), v);
+        } else if (v === true) {
+          el.setAttribute(k, '');
+        } else {
+          el.setAttribute(k, String(v));
+        }
+      });
+    }
+    appendChildren(el, children);
+    return el;
+  }
+
+  function appendChildren(parent, children) {
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      if (Array.isArray(child)) {
+        appendChildren(parent, child);
+      } else if (child instanceof Node) {
+        parent.appendChild(child);
+      } else {
+        parent.appendChild(document.createTextNode(String(child)));
+      }
+    }
+  }
+
+  function icon(name, extraClass = '') {
+    const paths = ICON_PATHS[name] || ICON_PATHS.box;
+    if (!SVG_NS) return document.createTextNode('');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', extraClass ? 'icon ' + extraClass : 'icon');
+    for (const d of paths) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+
+  function showAlert(el, message) {
+    if (!message) {
+      el.hidden = true;
+      clear(el);
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+  }
+
+  function announce(message) {
+    const region = $('live-status');
+    region.textContent = '';
+    window.setTimeout(() => { region.textContent = message; }, 20);
+  }
+
+  function toast(message, kind = 'info') {
+    const region = $('toast-region');
+    const cls = kind === 'success' ? 'toast toast-success' : kind === 'error' ? 'toast toast-error' : 'toast';
+    const node = h('div', { className: cls, role: kind === 'error' ? 'alert' : 'status' }, message);
+    region.appendChild(node);
+    window.setTimeout(() => {
+      node.remove();
+    }, kind === 'error' ? 5000 : 3000);
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let val = n / 1024;
+    let idx = 0;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx += 1;
+    }
+    return (val >= 10 ? val.toFixed(1) : val.toFixed(2)) + ' ' + units[idx];
+  }
+
+  function formatPrice(cents, currency) {
+    if (cents === null || cents === undefined) return '—';
+    const amount = Number(cents) / 100;
+    const code = (currency || 'USD').toUpperCase();
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(amount);
+    } catch (_) {
+      return amount.toFixed(2) + ' ' + code;
+    }
+  }
+
+  function formatTimestamp(ms) {
+    if (!ms) return '—';
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(ms));
+    } catch (_) {
+      return new Date(ms).toLocaleString();
+    }
+  }
+
+  function makeLabelBadge(label) {
+    const bg = safeColorHex(label.colorHex);
+    const fg = contrastTextForHex(bg);
+    return h('span', {
+      className: 'label-badge',
+      style: { backgroundColor: bg, color: fg },
+    }, label.name);
+  }
+
+  function confirmAction({ title, message, confirmLabel = 'Confirm' }) {
+    const dialog = $('confirm-dialog');
+    $('confirm-title').textContent = title;
+    $('confirm-message').textContent = message;
+    $('confirm-accept-btn').textContent = confirmLabel;
+    return new Promise((resolve) => {
+      const onClose = () => {
+        dialog.removeEventListener('close', onClose);
+        const accepted = dialog.returnValue === 'confirm';
+        dialog.returnValue = '';
+        resolve(accepted);
+      };
+      dialog.addEventListener('close', onClose);
+      dialog.showModal();
+    });
+  }
+
+  function closeAllDialogs() {
+    for (const d of document.querySelectorAll('dialog[open]')) {
+      d.close();
+    }
+  }
+
+  // ==================== LOCATION TREE HELPERS ====================
+
+  function buildLocationTree(locations) {
+    const byId = new Map();
+    const children = new Map();
+    for (const loc of locations) {
+      byId.set(loc.id, loc);
+      children.set(loc.id, []);
+    }
+    const roots = [];
+    for (const loc of locations) {
+      if (loc.parentId && byId.has(loc.parentId)) {
+        children.get(loc.parentId).push(loc);
+      } else {
+        roots.push(loc);
+      }
+    }
+    const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    roots.sort(byName);
+    for (const list of children.values()) list.sort(byName);
+    return { roots, children, byId };
+  }
+
+  function flattenLocationsWithDepth(locations, excludeIds = new Set()) {
+    const { roots, children } = buildLocationTree(locations);
+    const out = [];
+    function walk(node, depth, path) {
+      if (excludeIds.has(node.id)) return;
+      const fullPath = path ? path + ' / ' + node.name : node.name;
+      out.push({ loc: node, depth, fullPath });
+      for (const child of children.get(node.id) || []) {
+        walk(child, depth + 1, fullPath);
+      }
+    }
+    for (const r of roots) walk(r, 0, '');
+    return out;
+  }
+
+  function collectDescendantIds(locationId) {
+    const { children } = buildLocationTree(state.locations);
+    const excluded = new Set([locationId]);
+    const stack = [locationId];
+    while (stack.length > 0) {
+      const id = stack.pop();
+      for (const child of children.get(id) || []) {
+        if (!excluded.has(child.id)) {
+          excluded.add(child.id);
+          stack.push(child.id);
+        }
+      }
+    }
+    return excluded;
+  }
+
+  function populateLocationSelect(selectEl, { includeNone = true, noneLabel = 'No location', excludeIds = new Set(), selectedId = '' } = {}) {
+    clear(selectEl);
+    if (includeNone) {
+      selectEl.appendChild(h('option', { value: '' }, noneLabel));
+    }
+    const flat = flattenLocationsWithDepth(state.locations, excludeIds);
+    for (const { loc, depth, fullPath } of flat) {
+      const prefix = depth > 0 ? '\u00A0\u00A0'.repeat(depth) + '↳ ' : '';
+      const opt = h('option', { value: loc.id, title: fullPath }, prefix + loc.name);
+      if (loc.id === selectedId) opt.selected = true;
+      selectEl.appendChild(opt);
+    }
+    if (!selectedId && includeNone) selectEl.value = '';
+  }
+
+  // ==================== AUTH & NAVIGATION ====================
+
+  function showPairScreen(message = '') {
+    closeAllDialogs();
+    state.authenticated = false;
+    state.currentSessionId = '';
+    writeStorage(sessionStorage, SESSION_ID_KEY, '');
+    $('view-loading').hidden = true;
+    $('app-shell').hidden = true;
+    $('view-pair').hidden = false;
+    document.title = 'Pair Device — Inventory LAN';
+    showAlert($('pair-error'), message);
+    $('pair-pin').focus();
+  }
+
+  function showAppShell() {
+    $('view-loading').hidden = true;
+    $('view-pair').hidden = true;
+    $('app-shell').hidden = false;
+    state.authenticated = true;
+    switchView(state.activeView || 'items', { loadData: false });
+  }
+
+  function stopLockoutTimer() {
+    if (state.lockoutTimer) {
+      window.clearInterval(state.lockoutTimer);
+      state.lockoutTimer = null;
+    }
+  }
+
+  function startLockoutCountdown(seconds) {
+    stopLockoutTimer();
+    const secs = Math.max(1, Number(seconds) || 60);
+    state.lockoutUntil = Date.now() + secs * 1000;
+    const box = $('pair-lockout');
+    const text = $('pair-lockout-text');
+    const submitBtn = $('pair-submit');
+    box.hidden = false;
+    submitBtn.disabled = true;
+
+    const tick = () => {
+      const remaining = Math.ceil((state.lockoutUntil - Date.now()) / 1000);
+      if (remaining <= 0) {
+        stopLockoutTimer();
+        box.hidden = true;
+        submitBtn.disabled = false;
+        return;
+      }
+      const mins = Math.floor(remaining / 60);
+      const remSecs = String(remaining % 60).padStart(2, '0');
+      text.textContent = 'Too many failed attempts. Try again in ' + mins + ':' + remSecs + '.';
+    };
+    tick();
+    state.lockoutTimer = window.setInterval(tick, 1000);
+  }
+
+  function switchView(viewName, { loadData = true } = {}) {
+    const valid = ['items', 'locations', 'labels', 'import', 'sessions'];
+    const next = valid.includes(viewName) ? viewName : 'items';
+    state.activeView = next;
+
+    const titleMap = {
+      items: 'Items',
+      locations: 'Locations',
+      labels: 'Labels',
+      import: 'Homebox Import',
+      sessions: 'Storage & Sessions',
+    };
+    document.title = titleMap[next] + ' — Inventory LAN';
+
+    for (const name of valid) {
+      $('view-' + name).hidden = name !== next;
+    }
+    for (const btn of document.querySelectorAll('#primary-nav .nav-tab')) {
+      const active = btn.dataset.view === next;
+      btn.classList.toggle('is-active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    }
+
+    const nav = $('primary-nav');
+    nav.classList.remove('is-open');
+    $('mobile-nav-btn').setAttribute('aria-expanded', 'false');
+
+    if (loadData) {
+      if (next === 'items') refreshItems();
+      else if (next === 'locations') refreshLocations();
+      else if (next === 'labels') refreshLabels();
+      else if (next === 'sessions') refreshSessionsAndStats();
+    }
+  }
+
+  async function bootstrap() {
+    try {
+      await api.getStats();
+      showAppShell();
+      await loadReferenceData();
+      await refreshItems();
+    } catch (err) {
+      if (err && err.status === 401) {
+        showPairScreen('');
+      } else {
+        showPairScreen(err?.message || 'Unable to reach server');
+      }
+    }
+  }
+
+  async function loadReferenceData() {
+    const [locRes, lblRes] = await Promise.all([api.listLocations(), api.listLabels()]);
+    state.locations = locRes?.locations || [];
+    state.labels = lblRes?.labels || [];
+    renderLocationSidebar();
+    renderLabelFilterBar();
+    renderBulkSelects();
+    renderLocationsManager();
+    renderLabelsManager();
+  }
+
+  // ==================== ITEMS WORKSPACE ====================
+
+  async function refreshItems({ append = false } = {}) {
+    const reqSeq = ++state.itemsRequestSeq;
+    const offset = append ? state.itemsOffset : 0;
+    showAlert($('items-error'), '');
+
+    try {
+      const res = await api.listItems({
+        q: state.filters.q.trim() || undefined,
+        locationId: state.filters.locationId || undefined,
+        labelId: state.filters.labelId || undefined,
+        archived: state.filters.includeArchived ? undefined : 'false',
+        limit: PAGE_SIZE,
+        offset,
+      });
+      if (reqSeq !== state.itemsRequestSeq) return;
+      const incoming = res?.items || [];
+      if (append) {
+        state.items = state.items.concat(incoming);
+      } else {
+        state.items = incoming;
+        const visibleIds = new Set(incoming.map((it) => it.id));
+        for (const id of Array.from(state.selectedItemIds)) {
+          if (!visibleIds.has(id)) state.selectedItemIds.delete(id);
+        }
+      }
+      state.itemsOffset = offset + incoming.length;
+      state.hasMoreItems = incoming.length === PAGE_SIZE;
+      renderItems();
+    } catch (err) {
+      if (reqSeq !== state.itemsRequestSeq || err?.status === 401) return;
+      showAlert($('items-error'), err?.message || 'Failed to load items.');
+    }
+  }
+
+  function hasActiveFilters() {
+    return Boolean(
+      state.filters.q.trim() ||
+      state.filters.locationId ||
+      state.filters.labelId ||
+      state.filters.includeArchived,
+    );
+  }
+
+  function primaryImageOf(item) {
+    const atts = item.attachments || [];
+    return atts.find((a) => a.isPrimary && a.kind === 'IMAGE')
+      || atts.find((a) => a.kind === 'IMAGE')
+      || null;
+  }
+
+  function renderLocationSidebar() {
+    const container = $('location-filter-tree');
+    clear(container);
+
+    const allBtn = h('button', {
+      type: 'button',
+      className: 'tree-filter-btn' + (state.filters.locationId === '' ? ' is-active' : ''),
+      onClick: () => {
+        state.filters.locationId = '';
+        renderLocationSidebar();
+        refreshItems();
+      },
+    },
+      icon('box'),
+      h('span', { className: 'tree-filter-name' }, 'All items'),
+    );
+    container.appendChild(allBtn);
+
+    const { roots, children } = buildLocationTree(state.locations);
+
+    function renderNode(loc, depth) {
+      const kids = children.get(loc.id) || [];
+      const hasKids = kids.length > 0;
+      const expanded = state.expandedLocIds.has(loc.id);
+
+      const row = h('div', {
+        className: 'tree-node-row',
+        style: { paddingLeft: (depth * 14) + 'px' },
+      });
+
+      if (hasKids) {
+        row.appendChild(h('button', {
+          type: 'button',
+          className: 'tree-disclosure',
+          'aria-label': (expanded ? 'Collapse ' : 'Expand ') + loc.name,
+          'aria-expanded': expanded ? 'true' : 'false',
+          onClick: () => {
+            if (expanded) state.expandedLocIds.delete(loc.id);
+            else state.expandedLocIds.add(loc.id);
+            renderLocationSidebar();
+          },
+        }, icon(expanded ? 'chevronDown' : 'chevronRight')));
+      } else {
+        row.appendChild(h('span', { className: 'tree-disclosure-spacer', 'aria-hidden': 'true' }));
+      }
+
+      row.appendChild(h('button', {
+        type: 'button',
+        className: 'tree-filter-btn' + (state.filters.locationId === loc.id ? ' is-active' : ''),
+        onClick: () => {
+          state.filters.locationId = loc.id;
+          renderLocationSidebar();
+          refreshItems();
+        },
+      },
+        icon('folder'),
+        h('span', { className: 'tree-filter-name' }, loc.name),
+        h('span', { className: 'tree-filter-count' }, String(loc.itemCount || 0)),
+      ));
+      container.appendChild(row);
+
+      if (hasKids && expanded) {
+        for (const kid of kids) renderNode(kid, depth + 1);
+      }
+    }
+
+    for (const r of roots) renderNode(r, 0);
+  }
+
+  function renderLabelFilterBar() {
+    const bar = $('label-filter-bar');
+    clear(bar);
+    if (state.labels.length === 0) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    for (const label of state.labels) {
+      const active = state.filters.labelId === label.id;
+      bar.appendChild(h('button', {
+        type: 'button',
+        className: 'filter-chip' + (active ? ' is-active' : ''),
+        'aria-pressed': active ? 'true' : 'false',
+        onClick: () => {
+          state.filters.labelId = active ? '' : label.id;
+          renderLabelFilterBar();
+          refreshItems();
+        },
+      },
+        h('span', { className: 'color-dot', style: { backgroundColor: safeColorHex(label.colorHex) } }),
+        label.name,
+      ));
+    }
+  }
+
+  function renderBulkSelects() {
+    populateLocationSelect($('bulk-location-select'), { includeNone: true, noneLabel: 'No location' });
+    const lblSelect = $('bulk-label-select');
+    clear(lblSelect);
+    if (state.labels.length === 0) {
+      lblSelect.appendChild(h('option', { value: '' }, 'No labels'));
+    } else {
+      for (const lbl of state.labels) {
+        lblSelect.appendChild(h('option', { value: lbl.id }, lbl.name));
+      }
+    }
+  }
+
+  function updateBulkBar() {
+    const count = state.selectedItemIds.size;
+    const bar = $('bulk-action-bar');
+    bar.hidden = count === 0;
+    $('bulk-selected-count').textContent = count + ' selected';
+
+    const selectAll = $('select-all-items');
+    if (state.items.length === 0) {
+      selectAll.checked = false;
+      selectAll.indeterminate = false;
+    } else if (count === state.items.length) {
+      selectAll.checked = true;
+      selectAll.indeterminate = false;
+    } else if (count > 0) {
+      selectAll.checked = false;
+      selectAll.indeterminate = true;
+    } else {
+      selectAll.checked = false;
+      selectAll.indeterminate = false;
+    }
+  }
+
+  function buildThumbNode(item, className) {
+    const imgAtt = primaryImageOf(item);
+    if (!imgAtt) {
+      return h('div', { className: className === 'item-thumb' ? 'thumb-placeholder' : '' }, icon('box'));
+    }
+    const thumbSrc = safeUrl(imgAtt.thumbUrl);
+    const contentSrc = safeUrl(imgAtt.contentUrl);
+    const img = h('img', {
+      className: className || undefined,
+      src: thumbSrc || contentSrc,
+      alt: imgAtt.title || item.name,
+      loading: 'lazy',
+    });
+    if (thumbSrc && contentSrc && thumbSrc !== contentSrc) {
+      img.addEventListener('error', () => {
+        if (img.dataset.fallbackApplied) return;
+        img.dataset.fallbackApplied = '1';
+        img.src = contentSrc;
+      });
+    }
+    return img;
+  }
+
+  function renderItems() {
+    const count = state.items.length;
+    $('items-count-badge').textContent = state.hasMoreItems ? count + '+' : String(count);
+    $('clear-filters-btn').hidden = !hasActiveFilters();
+    $('items-pagination').hidden = !state.hasMoreItems;
+
+    const isTable = state.viewMode === 'table';
+    $('view-mode-table').classList.toggle('is-active', isTable);
+    $('view-mode-table').setAttribute('aria-pressed', isTable ? 'true' : 'false');
+    $('view-mode-grid').classList.toggle('is-active', !isTable);
+    $('view-mode-grid').setAttribute('aria-pressed', !isTable ? 'true' : 'false');
+
+    updateBulkBar();
+
+    const empty = $('items-empty');
+    if (count === 0) {
+      $('items-table-wrapper').hidden = true;
+      $('items-grid').hidden = true;
+      empty.hidden = false;
+      if (hasActiveFilters()) {
+        $('items-empty-title').textContent = 'No matching items';
+        $('items-empty-text').textContent = 'Try adjusting your search query, location, or label filters.';
+      } else {
+        $('items-empty-title').textContent = 'No items yet';
+        $('items-empty-text').textContent = 'Add your first item or import a Homebox CSV or ZIP backup.';
+      }
+      return;
+    }
+
+    empty.hidden = true;
+    $('items-table-wrapper').hidden = !isTable;
+    $('items-grid').hidden = isTable;
+
+    if (isTable) renderItemsTable();
+    else renderItemsGrid();
+  }
+
+  function renderItemsTable() {
+    const tbody = $('items-table-body');
+    clear(tbody);
+    for (const item of state.items) {
+      const selected = state.selectedItemIds.has(item.id);
+      const subParts = [item.manufacturer, item.modelNumber].filter(Boolean);
+      const tr = h('tr', { className: selected ? 'is-selected' : '' },
+        h('td', { className: 'col-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: selected,
+            'aria-label': 'Select ' + item.name,
+            onChange: (e) => toggleSelectItem(item.id, e.target.checked),
+          }),
+        ),
+        h('td', { className: 'col-thumb' }, buildThumbNode(item, 'item-thumb')),
+        h('th', { scope: 'row' },
+          h('button', {
+            type: 'button',
+            className: 'item-name-btn',
+            onClick: () => openItemDrawer(item.id),
+          }, item.name),
+          item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
+          subParts.length ? h('div', { className: 'item-subline' }, subParts.join(' · ')) : null,
+        ),
+        h('td', { dataset: { label: 'Location' } }, item.location?.name || '—'),
+        h('td', { dataset: { label: 'Labels' } },
+          (item.labels || []).length
+            ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
+            : '—',
+        ),
+        h('td', { className: 'mono', dataset: { label: 'Asset ID' } }, item.assetId || '—'),
+        h('td', { className: 'col-num', dataset: { label: 'Qty' } }, String(item.quantity)),
+        h('td', { className: 'col-num', dataset: { label: 'Price' } }, formatPrice(item.purchasePriceCents, item.currency)),
+        h('td', { className: 'col-actions' },
+          h('button', {
+            type: 'button',
+            className: 'btn btn-secondary btn-xs',
+            'aria-label': 'Edit ' + item.name,
+            onClick: () => openItemDrawer(item.id),
+          }, 'Edit'),
+        ),
+      );
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderItemsGrid() {
+    const grid = $('items-grid');
+    clear(grid);
+    for (const item of state.items) {
+      const selected = state.selectedItemIds.has(item.id);
+      const card = h('article', { className: 'item-card' + (selected ? ' is-selected' : '') },
+        h('div', {
+          className: 'item-card-media',
+          onClick: (e) => {
+            if (e.target.closest('input, label')) return;
+            openItemDrawer(item.id);
+          },
+        },
+          buildThumbNode(item, ''),
+          h('label', { className: 'item-card-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: selected,
+              'aria-label': 'Select ' + item.name,
+              onChange: (e) => toggleSelectItem(item.id, e.target.checked),
+            }),
+          ),
+        ),
+        h('div', { className: 'item-card-body' },
+          h('div', {},
+            h('button', {
+              type: 'button',
+              className: 'item-name-btn',
+              onClick: () => openItemDrawer(item.id),
+            }, item.name),
+            item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
+          ),
+          h('div', { className: 'meta-text' }, item.location?.name || 'No location'),
+          (item.labels || []).length
+            ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
+            : null,
+          h('div', { className: 'item-card-footer tabular' },
+            h('span', {}, 'Qty ' + item.quantity),
+            h('span', {}, formatPrice(item.purchasePriceCents, item.currency)),
+          ),
+        ),
+      );
+      grid.appendChild(card);
+    }
+  }
+
+  function toggleSelectItem(id, checked) {
+    if (checked) state.selectedItemIds.add(id);
+    else state.selectedItemIds.delete(id);
+    renderItems();
+  }
+
+  async function runBulkAction(action, extra = {}) {
+    const ids = Array.from(state.selectedItemIds);
+    if (ids.length === 0) return;
+
+    if (action === 'DELETE') {
+      const ok = await confirmAction({
+        title: 'Delete selected items?',
+        message: 'This will remove ' + ids.length + ' item(s) from your inventory.',
+        confirmLabel: 'Delete',
+      });
+      if (!ok) return;
+    }
+
+    try {
+      const res = await api.bulkItems({ itemIds: ids, action, ...extra });
+      state.selectedItemIds.clear();
+      toast('Updated ' + (res?.affectedCount ?? ids.length) + ' item(s).', 'success');
+      await Promise.all([loadReferenceData(), refreshItems()]);
+    } catch (err) {
+      if (err?.status === 401) return;
+      toast(err?.message || 'Bulk action failed.', 'error');
+    }
+  }
+
+  // ==================== ITEM CREATE/EDIT DRAWER ====================
+
+  async function openItemDrawer(itemId = null) {
+    showAlert($('item-form-error'), '');
+    showAlert($('media-error'), '');
+    clear($('media-upload-progress'));
+    $('media-upload-progress').hidden = true;
+    state.queuedFiles = [];
+
+    if (itemId) {
+      try {
+        const detail = await api.getItem(itemId);
+        state.editingItem = detail;
+      } catch (err) {
+        if (err?.status === 401) return;
+        toast(err?.message || 'Failed to load item.', 'error');
+        return;
+      }
+    } else {
+      state.editingItem = null;
+    }
+
+    fillItemDrawerForm();
+    const drawer = $('item-drawer');
+    if (!drawer.open) drawer.showModal();
+    $('item-name').focus();
+  }
+
+  function fillItemDrawerForm() {
+    const item = state.editingItem;
+    const isEdit = Boolean(item);
+    $('item-drawer-title').textContent = isEdit ? 'Edit item' : 'New item';
+    $('item-drawer-subtitle').textContent = isEdit ? (item.assetId || item.id.slice(0, 8)) : '';
+    $('item-delete-btn').hidden = !isEdit;
+    $('item-save-btn').textContent = isEdit ? 'Save changes' : 'Create item';
+
+    $('item-name').value = item?.name || '';
+    $('item-description').value = item?.description || '';
+    populateLocationSelect($('item-location'), {
+      includeNone: true,
+      noneLabel: 'No location',
+      selectedId: item?.locationId || (!isEdit ? state.filters.locationId : ''),
+    });
+    $('item-quantity').value = item ? String(item.quantity) : '1';
+    $('item-asset-id').value = item?.assetId || '';
+    $('item-archived').checked = Boolean(item?.archived);
+    $('item-manufacturer').value = item?.manufacturer || '';
+    $('item-model').value = item?.modelNumber || '';
+    $('item-serial').value = item?.serialNumber || '';
+    $('item-price').value = (item && item.purchasePriceCents !== null && item.purchasePriceCents !== undefined)
+      ? (item.purchasePriceCents / 100).toFixed(2)
+      : '';
+    $('item-currency').value = item?.currency || 'USD';
+    $('item-purchase-from').value = item?.purchaseFrom || '';
+    $('item-purchase-date').value = item?.purchaseDate ? item.purchaseDate.slice(0, 10) : '';
+    $('item-warranty-date').value = item?.warrantyExpiresAt ? item.warrantyExpiresAt.slice(0, 10) : '';
+    $('item-notes').value = item?.notes || '';
+
+    state.editingItemLabelIds = new Set((item?.labels || []).map((l) => l.id));
+    renderItemLabelPicker();
+    renderCustomFieldsEditor(item?.customFields || {});
+    renderMediaPanel();
+  }
+
+  function renderItemLabelPicker() {
+    const picker = $('item-label-picker');
+    clear(picker);
+    if (state.labels.length === 0) {
+      picker.appendChild(h('span', { className: 'meta-text' }, 'No labels yet. Create labels in the Labels tab.'));
+      return;
+    }
+    for (const label of state.labels) {
+      const active = state.editingItemLabelIds.has(label.id);
+      picker.appendChild(h('button', {
+        type: 'button',
+        className: 'filter-chip' + (active ? ' is-active' : ''),
+        'aria-pressed': active ? 'true' : 'false',
+        onClick: () => {
+          if (active) state.editingItemLabelIds.delete(label.id);
+          else state.editingItemLabelIds.add(label.id);
+          renderItemLabelPicker();
+        },
+      },
+        h('span', { className: 'color-dot', style: { backgroundColor: safeColorHex(label.colorHex) } }),
+        label.name,
+      ));
+    }
+  }
+
+  function renderCustomFieldsEditor(map) {
+    const list = $('custom-fields-list');
+    clear(list);
+    const entries = Object.entries(map || {});
+    if (entries.length === 0) {
+      list.appendChild(h('p', { className: 'meta-text', dataset: { emptyHint: '1' } }, 'No custom fields.'));
+      return;
+    }
+    for (const [k, v] of entries) {
+      list.appendChild(createCustomFieldRow(k, v));
+    }
+  }
+
+  function createCustomFieldRow(key = '', value = '') {
+    const row = h('div', { className: 'custom-field-row' },
+      h('input', { type: 'text', value: key, placeholder: 'Field name', 'aria-label': 'Custom field name', dataset: { cfKey: '1' } }),
+      h('input', { type: 'text', value: value, placeholder: 'Value', 'aria-label': 'Custom field value', dataset: { cfVal: '1' } }),
+      h('button', {
+        type: 'button',
+        className: 'btn btn-icon btn-xs',
+        'aria-label': 'Remove custom field',
+        onClick: () => {
+          row.remove();
+          const list = $('custom-fields-list');
+          if (!list.querySelector('.custom-field-row')) {
+            renderCustomFieldsEditor({});
+          }
+        },
+      }, icon('x')),
+    );
+    return row;
+  }
+
+  function collectCustomFields() {
+    const result = {};
+    for (const row of $('custom-fields-list').querySelectorAll('.custom-field-row')) {
+      const k = row.querySelector('[data-cf-key]')?.value.trim() || '';
+      const v = row.querySelector('[data-cf-val]')?.value ?? '';
+      if (k) result[k] = v;
+    }
+    return result;
+  }
+
+  function parsePriceToCents(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return NaN;
+    return Math.round(num * 100);
+  }
+
+  async function submitItemForm(e) {
+    e.preventDefault();
+    showAlert($('item-form-error'), '');
+
+    const name = $('item-name').value.trim();
+    if (!name) {
+      showAlert($('item-form-error'), 'Item name is required.');
+      $('item-name').focus();
+      return;
+    }
+    const quantity = Number.parseInt($('item-quantity').value || '0', 10);
+    if (!Number.isFinite(quantity) || quantity < 0) {
+      showAlert($('item-form-error'), 'Quantity must be a non-negative integer.');
+      $('item-quantity').focus();
+      return;
+    }
+    const priceCents = parsePriceToCents($('item-price').value);
+    if (Number.isNaN(priceCents)) {
+      showAlert($('item-form-error'), 'Purchase price must be a non-negative number.');
+      $('item-price').focus();
+      return;
+    }
+
+    const payload = {
+      name,
+      description: $('item-description').value,
+      locationId: $('item-location').value || null,
+      assetId: $('item-asset-id').value.trim() || null,
+      quantity,
+      manufacturer: $('item-manufacturer').value.trim(),
+      modelNumber: $('item-model').value.trim(),
+      serialNumber: $('item-serial').value.trim(),
+      purchasePriceCents: priceCents,
+      currency: ($('item-currency').value.trim() || 'USD').toUpperCase(),
+      purchaseFrom: $('item-purchase-from').value.trim(),
+      purchaseDate: $('item-purchase-date').value || null,
+      warrantyExpiresAt: $('item-warranty-date').value || null,
+      notes: $('item-notes').value,
+      customFields: collectCustomFields(),
+      archived: $('item-archived').checked,
+      labelIds: Array.from(state.editingItemLabelIds),
+    };
+
+    const saveBtn = $('item-save-btn');
+    saveBtn.disabled = true;
+    const isCreate = !state.editingItem;
+    try {
+      const saved = isCreate
+        ? await api.createItem(payload)
+        : await api.updateItem(state.editingItem.id, payload);
+      state.editingItem = saved;
+
+      let uploadFailed = false;
+      if (state.queuedFiles.length > 0) {
+        const queued = state.queuedFiles.slice();
+        state.queuedFiles = [];
+        uploadFailed = !(await uploadFilesToCurrentItem(queued));
+      }
+
+      await Promise.all([loadReferenceData(), refreshItems()]);
+      if (uploadFailed) {
+        fillItemDrawerForm();
+        toast('Item saved, but one or more uploads failed.', 'error');
+      } else {
+        $('item-drawer').close();
+        toast(isCreate ? 'Item created.' : 'Item updated.', 'success');
+      }
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('item-form-error'), err?.message || 'Failed to save item.');
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+
+  async function deleteEditingItem() {
+    if (!state.editingItem) return;
+    const ok = await confirmAction({
+      title: 'Delete item?',
+      message: 'Delete "' + state.editingItem.name + '" and detach its media?',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
+    try {
+      await api.deleteItem(state.editingItem.id);
+      state.selectedItemIds.delete(state.editingItem.id);
+      $('item-drawer').close();
+      toast('Item deleted.', 'success');
+      await Promise.all([loadReferenceData(), refreshItems()]);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('item-form-error'), err?.message || 'Failed to delete item.');
+    }
+  }
+
+  // ==================== RICH MEDIA PANEL & VIEWER ====================
+
+  function renderMediaPanel() {
+    const atts = state.editingItem?.attachments || [];
+    $('attachments-count').textContent = String(atts.length + state.queuedFiles.length);
+    const queueHint = $('media-queue-hint');
+    if (!state.editingItem && state.queuedFiles.length > 0) {
+      queueHint.hidden = false;
+      queueHint.textContent = state.queuedFiles.length + ' file(s) queued — will upload when you save.';
+    } else {
+      queueHint.hidden = true;
+      queueHint.textContent = '';
+    }
+
+    const grid = $('attachments-grid');
+    clear(grid);
+    for (const att of atts) {
+      grid.appendChild(buildAttachmentCard(att, atts));
+    }
+  }
+
+  function buildAttachmentCard(att, allAtts) {
+    const contentSrc = safeUrl(att.contentUrl);
+    const thumbSrc = safeUrl(att.thumbUrl);
+    const preview = h('button', {
+      type: 'button',
+      className: 'att-preview',
+      'aria-label': 'Open ' + (att.title || att.originalFilename),
+      onClick: () => openMediaViewer(allAtts, allAtts.findIndex((a) => a.id === att.id)),
+    });
+
+    if (att.kind === 'IMAGE') {
+      const img = h('img', { src: thumbSrc || contentSrc, alt: att.title || att.originalFilename, loading: 'lazy' });
+      if (thumbSrc && contentSrc && thumbSrc !== contentSrc) {
+        img.addEventListener('error', () => {
+          if (img.dataset.fallbackApplied) return;
+          img.dataset.fallbackApplied = '1';
+          img.src = contentSrc;
+        });
+      }
+      preview.appendChild(img);
+    } else if (att.kind === 'VIDEO') {
+      if (thumbSrc) {
+        const img = h('img', { src: thumbSrc, alt: att.title || att.originalFilename, loading: 'lazy' });
+        img.addEventListener('error', () => {
+          clear(preview);
+          preview.appendChild(icon('video', 'icon-xl'));
+          preview.appendChild(h('span', { className: 'att-kind-badge' }, 'VIDEO'));
+        });
+        preview.appendChild(img);
+      } else {
+        preview.appendChild(icon('video', 'icon-xl'));
+      }
+      preview.appendChild(h('span', { className: 'att-kind-badge' }, 'VIDEO'));
+    } else if (att.kind === 'PDF') {
+      preview.appendChild(icon('pdf', 'icon-xl'));
+      preview.appendChild(h('span', { className: 'att-kind-badge' }, 'PDF'));
+    } else {
+      preview.appendChild(icon('file', 'icon-xl'));
+      preview.appendChild(h('span', { className: 'att-kind-badge' }, 'FILE'));
+    }
+
+    if (att.isPrimary) {
+      preview.appendChild(h('span', { className: 'att-primary-badge' }, 'Primary'));
+    }
+
+    const titleInput = h('input', {
+      type: 'text',
+      className: 'att-title-input',
+      value: att.title || '',
+      placeholder: 'Title',
+      'aria-label': 'Title for ' + att.originalFilename,
+    });
+    titleInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveTitleBtn.click();
+      }
+    });
+
+    const saveTitleBtn = h('button', {
+      type: 'button',
+      className: 'btn btn-secondary btn-xs',
+      onClick: async () => {
+        try {
+          await api.updateAttachment(att.id, { title: titleInput.value.trim() });
+          await reloadEditingItem();
+          toast('Attachment updated.', 'success');
+        } catch (err) {
+          if (err?.status === 401) return;
+          showAlert($('media-error'), err?.message || 'Failed to update title.');
+        }
+      },
+    }, 'Save');
+
+    const primaryBtn = att.isPrimary ? null : h('button', {
+      type: 'button',
+      className: 'btn btn-secondary btn-xs',
+      onClick: async () => {
+        try {
+          await api.updateAttachment(att.id, { isPrimary: true });
+          await reloadEditingItem();
+          await refreshItems();
+          toast('Primary photo set.', 'success');
+        } catch (err) {
+          if (err?.status === 401) return;
+          showAlert($('media-error'), err?.message || 'Failed to set primary photo.');
+        }
+      },
+    }, 'Set primary');
+
+    const downloadLink = h('a', {
+      className: 'btn btn-secondary btn-xs',
+      href: contentSrc || '#',
+      download: att.originalFilename,
+    }, 'Download');
+
+    const deleteBtn = h('button', {
+      type: 'button',
+      className: 'btn btn-danger-ghost btn-xs',
+      onClick: async () => {
+        const ok = await confirmAction({
+          title: 'Delete attachment?',
+          message: 'Remove "' + (att.title || att.originalFilename) + '"?',
+          confirmLabel: 'Delete',
+        });
+        if (!ok) return;
+        try {
+          await api.deleteAttachment(att.id);
+          await reloadEditingItem();
+          await refreshItems();
+          toast('Attachment deleted.', 'success');
+        } catch (err) {
+          if (err?.status === 401) return;
+          showAlert($('media-error'), err?.message || 'Failed to delete attachment.');
+        }
+      },
+    }, 'Delete');
+
+    return h('div', { className: 'att-card' + (att.isPrimary ? ' is-primary' : '') },
+      preview,
+      h('div', { className: 'att-body' },
+        h('div', { className: 'att-meta', title: att.originalFilename },
+          att.originalFilename + ' · ' + formatBytes(att.sizeBytes),
+        ),
+        titleInput,
+        h('div', { className: 'att-actions' }, saveTitleBtn, primaryBtn, downloadLink, deleteBtn),
+      ),
+    );
+  }
+
+  async function reloadEditingItem() {
+    if (!state.editingItem) return;
+    const fresh = await api.getItem(state.editingItem.id);
+    state.editingItem = fresh;
+    renderMediaPanel();
+  }
+
+  async function handleMediaFilesSelected(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    showAlert($('media-error'), '');
+
+    if (!state.editingItem) {
+      state.queuedFiles = state.queuedFiles.concat(files);
+      renderMediaPanel();
+      return;
+    }
+    await uploadFilesToCurrentItem(files);
+    await refreshItems();
+  }
+
+  async function uploadFilesToCurrentItem(files) {
+    if (!state.editingItem || files.length === 0) return false;
+    const progressEl = $('media-upload-progress');
+    clear(progressEl);
+    progressEl.hidden = false;
+
+    const statusRows = files.map((file) => {
+      const badge = h('span', { className: 'meta-text' }, 'Queued');
+      const row = h('div', { className: 'upload-row' },
+        h('span', {}, file.name + ' (' + formatBytes(file.size) + ')'),
+        badge,
+      );
+      progressEl.appendChild(row);
+      return { file, badge };
+    });
+
+    let allOk = true;
+    for (const entry of statusRows) {
+      entry.badge.textContent = 'Uploading…';
+      try {
+        await api.uploadAttachment(state.editingItem.id, entry.file);
+        entry.badge.textContent = 'Uploaded';
+      } catch (err) {
+        allOk = false;
+        entry.badge.textContent = 'Failed: ' + (err?.message || 'error');
+        showAlert($('media-error'), err?.message || 'One or more uploads failed.');
+        if (err?.status === 401) return false;
+      }
+    }
+
+    await reloadEditingItem();
+    if (allOk) {
+      window.setTimeout(() => {
+        progressEl.hidden = true;
+        clear(progressEl);
+      }, 1500);
+      toast('Uploaded ' + files.length + ' file(s).', 'success');
+    }
+    return allOk;
+  }
+
+  function openMediaViewer(attachments, index) {
+    if (!attachments.length) return;
+    state.viewerAttachments = attachments;
+    state.viewerIndex = Math.max(0, Math.min(index, attachments.length - 1));
+    renderMediaViewer();
+    const dlg = $('media-viewer-dialog');
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function renderMediaViewer() {
+    const atts = state.viewerAttachments;
+    const att = atts[state.viewerIndex];
+    if (!att) return;
+
+    const contentSrc = safeUrl(att.contentUrl);
+    $('media-viewer-title').textContent = att.title || att.originalFilename;
+    const dims = (att.width && att.height) ? ' · ' + att.width + '×' + att.height : '';
+    $('media-viewer-meta').textContent = att.originalFilename + ' · ' + formatBytes(att.sizeBytes) + dims;
+    const dl = $('media-viewer-download');
+    dl.href = contentSrc || '#';
+    dl.setAttribute('download', att.originalFilename);
+
+    const stage = $('media-viewer-stage');
+    clear(stage);
+    if (att.kind === 'IMAGE') {
+      stage.appendChild(h('img', { src: contentSrc, alt: att.title || att.originalFilename }));
+    } else if (att.kind === 'VIDEO') {
+      const video = h('video', { controls: true, preload: 'metadata', src: contentSrc });
+      stage.appendChild(video);
+    } else if (att.kind === 'PDF') {
+      stage.appendChild(h('iframe', {
+        title: att.title || att.originalFilename,
+        src: contentSrc,
+      }));
+    } else {
+      stage.appendChild(h('div', { className: 'empty-state' },
+        icon('file', 'icon-xl'),
+        h('p', {}, 'Preview unavailable for this file type.'),
+        h('a', { className: 'btn btn-primary', href: contentSrc || '#', download: att.originalFilename }, 'Download file'),
+      ));
+    }
+
+    $('media-counter').textContent = (state.viewerIndex + 1) + ' / ' + atts.length;
+    $('media-prev-btn').disabled = atts.length <= 1;
+    $('media-next-btn').disabled = atts.length <= 1;
+  }
+
+  function stepMediaViewer(delta) {
+    const len = state.viewerAttachments.length;
+    if (len <= 1) return;
+    state.viewerIndex = (state.viewerIndex + delta + len) % len;
+    renderMediaViewer();
+  }
+
+  // ==================== LOCATIONS MANAGER ====================
+
+  async function refreshLocations() {
+    showAlert($('locations-error'), '');
+    try {
+      const res = await api.listLocations();
+      state.locations = res?.locations || [];
+      renderLocationSidebar();
+      renderBulkSelects();
+      renderLocationsManager();
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('locations-error'), err?.message || 'Failed to load locations.');
+    }
+  }
+
+  function renderLocationsManager() {
+    $('locations-count-badge').textContent = String(state.locations.length);
+    const container = $('locations-tree-container');
+    const empty = $('locations-empty');
+    clear(container);
+
+    if (state.locations.length === 0) {
+      container.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    container.hidden = false;
+    empty.hidden = true;
+
+    const { roots, children } = buildLocationTree(state.locations);
+
+    function renderNode(loc, depth) {
+      const kids = children.get(loc.id) || [];
+      const hasKids = kids.length > 0;
+      const expanded = !state.expandedManagerLocIds.has('collapsed:' + loc.id);
+
+      const row = h('div', {
+        className: 'loc-row',
+        style: { paddingLeft: (12 + depth * 22) + 'px' },
+      },
+        h('div', { className: 'loc-info' },
+          hasKids
+            ? h('button', {
+                type: 'button',
+                className: 'tree-disclosure',
+                'aria-label': (expanded ? 'Collapse ' : 'Expand ') + loc.name,
+                'aria-expanded': expanded ? 'true' : 'false',
+                onClick: () => {
+                  const key = 'collapsed:' + loc.id;
+                  if (expanded) state.expandedManagerLocIds.add(key);
+                  else state.expandedManagerLocIds.delete(key);
+                  renderLocationsManager();
+                },
+              }, icon(expanded ? 'chevronDown' : 'chevronRight'))
+            : h('span', { className: 'tree-disclosure-spacer', 'aria-hidden': 'true' }),
+          icon('folder'),
+          h('span', { className: 'loc-name' }, loc.name),
+          h('span', { className: 'count-pill tabular' }, (loc.itemCount || 0) + ' items'),
+          loc.description ? h('span', { className: 'loc-desc' }, loc.description) : null,
+        ),
+        h('div', { className: 'loc-actions' },
+          h('button', {
+            type: 'button',
+            className: 'btn btn-ghost btn-xs',
+            onClick: () => openLocationDialog({ parentId: loc.id }),
+          }, icon('plus'), 'Sub-location'),
+          h('button', {
+            type: 'button',
+            className: 'btn btn-secondary btn-xs',
+            'aria-label': 'Edit ' + loc.name,
+            onClick: () => openLocationDialog({ loc }),
+          }, 'Edit'),
+          h('button', {
+            type: 'button',
+            className: 'btn btn-danger-ghost btn-xs',
+            'aria-label': 'Delete ' + loc.name,
+            onClick: () => deleteLocation(loc),
+          }, 'Delete'),
+        ),
+      );
+      container.appendChild(row);
+
+      if (hasKids && expanded) {
+        for (const kid of kids) renderNode(kid, depth + 1);
+      }
+    }
+
+    for (const r of roots) renderNode(r, 0);
+  }
+
+  function openLocationDialog({ loc = null, parentId = '' } = {}) {
+    state.editingLocationId = loc?.id || null;
+    showAlert($('location-form-error'), '');
+    $('location-dialog-title').textContent = loc ? 'Edit location' : 'New location';
+    $('location-name').value = loc?.name || '';
+    $('location-description').value = loc?.description || '';
+    const exclude = loc ? collectDescendantIds(loc.id) : new Set();
+    populateLocationSelect($('location-parent'), {
+      includeNone: true,
+      noneLabel: 'Root (no parent)',
+      excludeIds: exclude,
+      selectedId: loc ? (loc.parentId || '') : (parentId || ''),
+    });
+    $('location-dialog').showModal();
+    $('location-name').focus();
+  }
+
+  async function submitLocationForm(e) {
+    e.preventDefault();
+    showAlert($('location-form-error'), '');
+    const name = $('location-name').value.trim();
+    if (!name) {
+      showAlert($('location-form-error'), 'Location name is required.');
+      return;
+    }
+    const payload = {
+      name,
+      parentId: $('location-parent').value || null,
+      description: $('location-description').value.trim(),
+    };
+    const btn = $('location-save-btn');
+    btn.disabled = true;
+    try {
+      if (state.editingLocationId) {
+        await api.updateLocation(state.editingLocationId, payload);
+        toast('Location updated.', 'success');
+      } else {
+        await api.createLocation(payload);
+        toast('Location created.', 'success');
+      }
+      $('location-dialog').close();
+      await Promise.all([refreshLocations(), refreshItems()]);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('location-form-error'), err?.message || 'Failed to save location.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function deleteLocation(loc) {
+    const ok = await confirmAction({
+      title: 'Delete location?',
+      message: 'Delete "' + loc.name + '"? Locations with active child locations or items cannot be deleted.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
+    showAlert($('locations-error'), '');
+    try {
+      await api.deleteLocation(loc.id);
+      if (state.filters.locationId === loc.id) state.filters.locationId = '';
+      toast('Location deleted.', 'success');
+      await refreshLocations();
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('locations-error'), err?.message || 'Could not delete location.');
+    }
+  }
+
+  // ==================== LABELS MANAGER ====================
+
+  async function refreshLabels() {
+    showAlert($('labels-error'), '');
+    try {
+      const res = await api.listLabels();
+      state.labels = res?.labels || [];
+      renderLabelFilterBar();
+      renderBulkSelects();
+      renderLabelsManager();
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('labels-error'), err?.message || 'Failed to load labels.');
+    }
+  }
+
+  function renderLabelsManager() {
+    $('labels-count-badge').textContent = String(state.labels.length);
+    const grid = $('labels-grid');
+    const empty = $('labels-empty');
+    clear(grid);
+
+    if (state.labels.length === 0) {
+      grid.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    grid.hidden = false;
+    empty.hidden = true;
+
+    for (const label of state.labels) {
+      const card = h('article', { className: 'label-card' },
+        h('div', { className: 'label-card-top' },
+          makeLabelBadge(label),
+          h('div', { className: 'label-card-actions' },
+            h('button', {
+              type: 'button',
+              className: 'btn btn-secondary btn-xs',
+              'aria-label': 'Edit ' + label.name,
+              onClick: () => openLabelDialog(label),
+            }, 'Edit'),
+            h('button', {
+              type: 'button',
+              className: 'btn btn-danger-ghost btn-xs',
+              'aria-label': 'Delete ' + label.name,
+              onClick: () => deleteLabel(label),
+            }, 'Delete'),
+          ),
+        ),
+        h('div', { className: 'meta-text mono' }, safeColorHex(label.colorHex)),
+        label.description ? h('p', { className: 'meta-text' }, label.description) : null,
+      );
+      grid.appendChild(card);
+    }
+  }
+
+  function syncLabelPreview() {
+    const name = $('label-name').value.trim() || 'Preview';
+    const hex = safeColorHex($('label-color-hex').value);
+    const badge = $('label-preview-badge');
+    badge.textContent = name;
+    badge.style.backgroundColor = hex;
+    badge.style.color = contrastTextForHex(hex);
+    for (const btn of $('label-swatches').querySelectorAll('.swatch-btn')) {
+      btn.classList.toggle('is-active', btn.dataset.hex.toLowerCase() === hex.toLowerCase());
+    }
+  }
+
+  function initLabelSwatches() {
+    const row = $('label-swatches');
+    clear(row);
+    for (const hex of LABEL_SWATCHES) {
+      row.appendChild(h('button', {
+        type: 'button',
+        className: 'swatch-btn',
+        dataset: { hex },
+        style: { backgroundColor: hex },
+        'aria-label': 'Select color ' + hex,
+        onClick: () => {
+          $('label-color-picker').value = hex;
+          $('label-color-hex').value = hex;
+          syncLabelPreview();
+        },
+      }));
+    }
+  }
+
+  function openLabelDialog(label = null) {
+    state.editingLabelId = label?.id || null;
+    showAlert($('label-form-error'), '');
+    $('label-dialog-title').textContent = label ? 'Edit label' : 'New label';
+    $('label-name').value = label?.name || '';
+    const hex = safeColorHex(label?.colorHex || '#0f6b6e');
+    $('label-color-picker').value = hex.length === 7 ? hex : '#0f6b6e';
+    $('label-color-hex').value = hex;
+    $('label-description').value = label?.description || '';
+    syncLabelPreview();
+    $('label-dialog').showModal();
+    $('label-name').focus();
+  }
+
+  async function submitLabelForm(e) {
+    e.preventDefault();
+    showAlert($('label-form-error'), '');
+    const name = $('label-name').value.trim();
+    if (!name) {
+      showAlert($('label-form-error'), 'Label name is required.');
+      return;
+    }
+    const rawHex = $('label-color-hex').value.trim();
+    if (!/^#[0-9a-fA-F]{3,8}$/.test(rawHex)) {
+      showAlert($('label-form-error'), 'Enter a valid hex color such as #0f6b6e.');
+      return;
+    }
+    const payload = {
+      name,
+      colorHex: rawHex,
+      description: $('label-description').value.trim(),
+    };
+    const btn = $('label-save-btn');
+    btn.disabled = true;
+    try {
+      if (state.editingLabelId) {
+        await api.updateLabel(state.editingLabelId, payload);
+        toast('Label updated.', 'success');
+      } else {
+        await api.createLabel(payload);
+        toast('Label created.', 'success');
+      }
+      $('label-dialog').close();
+      await Promise.all([refreshLabels(), refreshItems()]);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('label-form-error'), err?.message || 'Failed to save label.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function deleteLabel(label) {
+    const ok = await confirmAction({
+      title: 'Delete label?',
+      message: 'Remove "' + label.name + '" from all items?',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
+    showAlert($('labels-error'), '');
+    try {
+      await api.deleteLabel(label.id);
+      if (state.filters.labelId === label.id) state.filters.labelId = '';
+      toast('Label deleted.', 'success');
+      await Promise.all([refreshLabels(), refreshItems()]);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('labels-error'), err?.message || 'Failed to delete label.');
+    }
+  }
+
+  // ==================== HOMEBOX IMPORT WIZARD ====================
+
+  function resetImportWizard() {
+    state.importPreview = null;
+    state.importFilename = '';
+    showAlert($('import-error'), '');
+    $('import-file-input').value = '';
+    $('import-upload-status').hidden = true;
+    $('import-upload-status').textContent = '';
+    $('import-dropzone').classList.remove('is-dragover', 'is-invalid');
+    $('import-step-upload').hidden = false;
+    $('import-step-preview').hidden = true;
+    $('import-step-report').hidden = true;
+    $('import-reset-btn').hidden = true;
+  }
+
+  async function handleImportFile(file) {
+    if (!file) return;
+    showAlert($('import-error'), '');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.csv') && !lower.endsWith('.zip')) {
+      $('import-dropzone').classList.add('is-invalid');
+      showAlert($('import-error'), 'Unsupported file type. Choose a .csv or .zip Homebox export.');
+      return;
+    }
+    $('import-dropzone').classList.remove('is-invalid');
+    const status = $('import-upload-status');
+    status.hidden = false;
+    status.textContent = 'Analyzing ' + file.name + '…';
+    $('import-choose-btn').disabled = true;
+
+    try {
+      const preview = await api.previewHomeboxImport(file);
+      state.importPreview = preview;
+      state.importFilename = file.name;
+      renderImportPreview(preview, file.name);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('import-error'), err?.message || 'Failed to preview backup file.');
+      status.hidden = true;
+    } finally {
+      $('import-choose-btn').disabled = false;
+    }
+  }
+
+  function renderImportWarningRows(tbody, rows) {
+    clear(tbody);
+    for (const w of rows) {
+      tbody.appendChild(h('tr', {},
+        h('td', { className: 'tabular' }, String(w.rowNumber)),
+        h('td', { className: 'mono' }, w.field || '—'),
+        h('td', {}, w.message),
+      ));
+    }
+  }
+
+  function renderImportPreview(preview, filename) {
+    $('import-step-upload').hidden = true;
+    $('import-step-report').hidden = true;
+    $('import-step-preview').hidden = false;
+    $('import-reset-btn').hidden = false;
+
+    $('import-format').textContent = preview.format;
+    $('import-filename').textContent = filename;
+    $('prev-locations').textContent = String(preview.locationsToCreate);
+    $('prev-labels').textContent = String(preview.labelsToCreate);
+    $('prev-items-create').textContent = String(preview.itemsToCreate);
+    $('prev-items-existing').textContent = String(preview.itemsExisting);
+    $('prev-attachments').textContent = String(preview.attachmentsToImport);
+
+    const warnings = preview.warnings || [];
+    $('import-warnings-wrap').hidden = warnings.length === 0;
+    $('import-warnings-count').textContent = String(warnings.length);
+    renderImportWarningRows($('import-warnings-body'), warnings);
+  }
+
+  async function commitHomeboxImport() {
+    if (!state.importPreview) return;
+    showAlert($('import-error'), '');
+    const selectedMode = document.querySelector('input[name="conflictMode"]:checked')?.value || 'SKIP';
+    const btn = $('import-commit-btn');
+    btn.disabled = true;
+    try {
+      const report = await api.commitHomeboxImport(state.importPreview.importToken, selectedMode);
+      state.importPreview = null;
+      $('import-step-preview').hidden = true;
+      $('import-step-report').hidden = false;
+      $('report-mode').textContent = report.conflictMode;
+      $('report-format').textContent = report.format;
+      $('rep-locations').textContent = String(report.locationsCreated);
+      $('rep-labels').textContent = String(report.labelsCreated);
+      $('rep-items-created').textContent = String(report.itemsCreated);
+      $('rep-items-updated').textContent = String(report.itemsUpdated);
+      $('rep-items-skipped').textContent = String(report.itemsSkipped);
+      $('rep-attachments').textContent = String(report.attachmentsImported);
+
+      const errors = report.errors || [];
+      $('import-errors-wrap').hidden = errors.length === 0;
+      $('import-errors-count').textContent = String(errors.length);
+      renderImportWarningRows($('import-errors-body'), errors);
+
+      await Promise.all([loadReferenceData(), refreshItems()]);
+      toast('Import complete.', 'success');
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('import-error'), err?.message || 'Import commit failed.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ==================== STORAGE & SESSIONS ====================
+
+  async function refreshSessionsAndStats() {
+    showAlert($('sessions-error'), '');
+    try {
+      const [stats, sessRes] = await Promise.all([api.getStats(), api.listSessions()]);
+      $('stat-items').textContent = String(stats.itemCount);
+      $('stat-locations').textContent = String(stats.locationCount);
+      $('stat-labels').textContent = String(stats.labelCount);
+      $('stat-attachments').textContent = String(stats.attachmentCount);
+      $('stat-media-bytes').textContent = formatBytes(stats.mediaBytes);
+      $('stat-free-bytes').textContent = formatBytes(stats.availableStorageBytes);
+      $('stat-sync-version').textContent = String(stats.syncVersion);
+
+      const total = (Number(stats.mediaBytes) || 0) + (Number(stats.availableStorageBytes) || 0);
+      const pct = total > 0 ? Math.min(100, Math.round(((Number(stats.mediaBytes) || 0) / total) * 100)) : 0;
+      $('storage-progress').value = pct;
+      $('storage-meter-pct').textContent = pct + '%';
+      $('storage-meter-summary').textContent = formatBytes(stats.mediaBytes) + ' used of ' + formatBytes(total);
+
+      renderSessionsTable(sessRes?.sessions || []);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('sessions-error'), err?.message || 'Failed to load storage and session info.');
+    }
+  }
+
+  function renderSessionsTable(sessions) {
+    const tbody = $('sessions-table-body');
+    clear(tbody);
+    if (sessions.length === 0) {
+      tbody.appendChild(h('tr', {},
+        h('td', { colspan: 4, className: 'meta-text' }, 'No active paired devices.'),
+      ));
+      return;
+    }
+    for (const sess of sessions) {
+      const isSelf = state.currentSessionId && sess.id === state.currentSessionId;
+      tbody.appendChild(h('tr', {},
+        h('th', { scope: 'row' },
+          sess.label,
+          isSelf ? h('span', { className: 'session-self-badge' }, 'This device') : null,
+        ),
+        h('td', { className: 'tabular' }, formatTimestamp(sess.createdAt)),
+        h('td', { className: 'tabular' }, formatTimestamp(sess.lastUsedAt)),
+        h('td', { className: 'col-actions' },
+          h('button', {
+            type: 'button',
+            className: 'btn btn-danger-ghost btn-xs',
+            'aria-label': 'Revoke session ' + sess.label,
+            onClick: () => revokeOneSession(sess, isSelf),
+          }, 'Revoke'),
+        ),
+      ));
+    }
+  }
+
+  async function revokeOneSession(sess, isSelf) {
+    const ok = await confirmAction({
+      title: 'Revoke device?',
+      message: isSelf
+        ? 'This will sign out this browser immediately.'
+        : 'Revoke access for "' + sess.label + '"?',
+      confirmLabel: 'Revoke',
+    });
+    if (!ok) return;
+    try {
+      await api.revokeSession(sess.id);
+      if (isSelf) {
+        showPairScreen('Session revoked.');
+        return;
+      }
+      toast('Session revoked.', 'success');
+      await refreshSessionsAndStats();
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('sessions-error'), err?.message || 'Failed to revoke session.');
+    }
+  }
+
+  async function revokeAllSessions() {
+    const ok = await confirmAction({
+      title: 'Revoke all sessions?',
+      message: 'Every paired browser including this one will be signed out immediately.',
+      confirmLabel: 'Revoke all',
+    });
+    if (!ok) return;
+    try {
+      await api.revokeAllSessions();
+      showPairScreen('All sessions revoked.');
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('sessions-error'), err?.message || 'Failed to revoke sessions.');
+    }
+  }
+
+  // ==================== DROP ZONE WIRING ====================
+
+  function wireDropzone(zoneEl, onFiles) {
+    let counter = 0;
+    zoneEl.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      counter += 1;
+      zoneEl.classList.add('is-dragover');
+    });
+    zoneEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    });
+    zoneEl.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      counter = Math.max(0, counter - 1);
+      if (counter === 0) zoneEl.classList.remove('is-dragover');
+    });
+    zoneEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      counter = 0;
+      zoneEl.classList.remove('is-dragover');
+      state.dragDepth = 0;
+      $('drag-overlay').hidden = true;
+      const files = e.dataTransfer?.files;
+      if (files && files.length > 0) onFiles(files);
+    });
+  }
+
+  function installGlobalDragGuards() {
+    window.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+      state.dragDepth += 1;
+      if (state.authenticated && ($('item-drawer').open || state.activeView === 'import')) {
+        $('drag-overlay').hidden = false;
+      }
+    });
+    window.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+    });
+    window.addEventListener('dragleave', () => {
+      state.dragDepth = Math.max(0, state.dragDepth - 1);
+      if (state.dragDepth === 0) $('drag-overlay').hidden = true;
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      state.dragDepth = 0;
+      $('drag-overlay').hidden = true;
+    });
+  }
+
+  function installDialogLightDismissFallback() {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const isOutside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutside(e, dialog)) dialog.close();
+      });
+    }
+  }
+
+  // ==================== EVENT BINDING ====================
+
+  function bindEvents() {
+    api.setUnauthorizedHandler(() => {
+      showPairScreen('Your session expired or was revoked. Enter the PIN to pair again.');
+    });
+
+    // Pairing form
+    $('pair-pin').addEventListener('input', (e) => {
+      const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+      if (e.target.value !== digits) e.target.value = digits;
+    });
+    $('pair-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showAlert($('pair-error'), '');
+      const pin = $('pair-pin').value.trim();
+      const clientLabel = $('pair-label').value.trim() || 'LAN Browser';
+      if (!/^\d{6}$/.test(pin)) {
+        showAlert($('pair-error'), 'Enter the 6-digit numeric PIN.');
+        $('pair-pin').focus();
+        return;
+      }
+      const btn = $('pair-submit');
+      btn.disabled = true;
+      try {
+        const res = await api.pair(pin, clientLabel);
+        stopLockoutTimer();
+        $('pair-lockout').hidden = true;
+        $('pair-pin').value = '';
+        state.currentSessionId = res?.sessionId || '';
+        writeStorage(sessionStorage, SESSION_ID_KEY, state.currentSessionId);
+        showAppShell();
+        await loadReferenceData();
+        await refreshItems();
+        announce('Paired successfully');
+      } catch (err) {
+        if (err?.status === 429) {
+          startLockoutCountdown(err.retryAfterSeconds || 60);
+        } else {
+          showAlert($('pair-error'), err?.message || 'Pairing failed.');
+        }
+      } finally {
+        if (!state.lockoutTimer) btn.disabled = false;
+      }
+    });
+
+    // Navigation & top bar
+    for (const btn of document.querySelectorAll('#primary-nav .nav-tab')) {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    }
+    $('mobile-nav-btn').addEventListener('click', () => {
+      const nav = $('primary-nav');
+      const open = nav.classList.toggle('is-open');
+      $('mobile-nav-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    $('refresh-all-btn').addEventListener('click', async () => {
+      await loadReferenceData();
+      if (state.activeView === 'items') await refreshItems();
+      else if (state.activeView === 'sessions') await refreshSessionsAndStats();
+      toast('Refreshed.', 'success');
+    });
+    $('logout-btn').addEventListener('click', async () => {
+      try { await api.logout(); } catch (_) { /* Clear UI state regardless */ }
+      showPairScreen('');
+    });
+
+    // Sidebar collapse/expand
+    const layout = document.querySelector('.items-layout');
+    $('toggle-sidebar-btn').addEventListener('click', () => {
+      state.sidebarCollapsed = true;
+      layout.classList.add('is-sidebar-collapsed');
+      $('toggle-sidebar-btn').setAttribute('aria-expanded', 'false');
+      $('expand-sidebar-btn').hidden = false;
+    });
+    $('expand-sidebar-btn').addEventListener('click', () => {
+      state.sidebarCollapsed = false;
+      layout.classList.remove('is-sidebar-collapsed');
+      $('toggle-sidebar-btn').setAttribute('aria-expanded', 'true');
+      $('expand-sidebar-btn').hidden = true;
+    });
+
+    // View mode toggle
+    $('view-mode-table').addEventListener('click', () => {
+      state.viewMode = 'table';
+      writeStorage(localStorage, VIEW_MODE_KEY, 'table');
+      renderItems();
+    });
+    $('view-mode-grid').addEventListener('click', () => {
+      state.viewMode = 'grid';
+      writeStorage(localStorage, VIEW_MODE_KEY, 'grid');
+      renderItems();
+    });
+
+    // Items toolbar
+    $('items-search').addEventListener('input', (e) => {
+      state.filters.q = e.target.value;
+      window.clearTimeout(state.searchTimer);
+      state.searchTimer = window.setTimeout(() => refreshItems(), 180);
+    });
+    $('items-archived-toggle').addEventListener('change', (e) => {
+      state.filters.includeArchived = e.target.checked;
+      refreshItems();
+    });
+    $('clear-filters-btn').addEventListener('click', () => {
+      state.filters = { q: '', locationId: '', labelId: '', includeArchived: false };
+      $('items-search').value = '';
+      $('items-archived-toggle').checked = false;
+      renderLocationSidebar();
+      renderLabelFilterBar();
+      refreshItems();
+    });
+
+    // Item create triggers
+    $('new-item-btn').addEventListener('click', () => openItemDrawer(null));
+    $('empty-new-item-btn').addEventListener('click', () => openItemDrawer(null));
+    $('empty-import-btn').addEventListener('click', () => switchView('import'));
+    $('load-more-items-btn').addEventListener('click', () => refreshItems({ append: true }));
+
+    // Bulk bar
+    $('select-all-items').addEventListener('change', (e) => {
+      state.selectedItemIds.clear();
+      if (e.target.checked) {
+        for (const it of state.items) state.selectedItemIds.add(it.id);
+      }
+      renderItems();
+    });
+    $('bulk-clear-btn').addEventListener('click', () => {
+      state.selectedItemIds.clear();
+      renderItems();
+    });
+    $('bulk-move-btn').addEventListener('click', () => {
+      runBulkAction('MOVE_LOCATION', { locationId: $('bulk-location-select').value || null });
+    });
+    $('bulk-add-label-btn').addEventListener('click', () => {
+      const labelId = $('bulk-label-select').value;
+      if (!labelId) return toast('Create a label first.', 'error');
+      runBulkAction('ADD_LABEL', { labelId });
+    });
+    $('bulk-remove-label-btn').addEventListener('click', () => {
+      const labelId = $('bulk-label-select').value;
+      if (!labelId) return toast('Select a label first.', 'error');
+      runBulkAction('REMOVE_LABEL', { labelId });
+    });
+    $('bulk-archive-btn').addEventListener('click', () => runBulkAction('SET_ARCHIVED', { archived: true }));
+    $('bulk-unarchive-btn').addEventListener('click', () => runBulkAction('SET_ARCHIVED', { archived: false }));
+    $('bulk-delete-btn').addEventListener('click', () => runBulkAction('DELETE'));
+
+    // Item drawer
+    $('item-form').addEventListener('submit', submitItemForm);
+    $('item-drawer-close').addEventListener('click', () => $('item-drawer').close());
+    $('item-cancel-btn').addEventListener('click', () => $('item-drawer').close());
+    $('item-delete-btn').addEventListener('click', deleteEditingItem);
+    $('add-custom-field-btn').addEventListener('click', () => {
+      const list = $('custom-fields-list');
+      const hint = list.querySelector('[data-empty-hint]');
+      if (hint) hint.remove();
+      const row = createCustomFieldRow('', '');
+      list.appendChild(row);
+      row.querySelector('[data-cf-key]')?.focus();
+    });
+
+    // Rich media upload
+    $('media-choose-btn').addEventListener('click', () => $('media-file-input').click());
+    $('media-file-input').addEventListener('change', (e) => {
+      handleMediaFilesSelected(e.target.files);
+      e.target.value = '';
+    });
+    wireDropzone($('media-dropzone'), handleMediaFilesSelected);
+
+    // Media viewer
+    $('media-prev-btn').addEventListener('click', () => stepMediaViewer(-1));
+    $('media-next-btn').addEventListener('click', () => stepMediaViewer(1));
+    $('media-viewer-dialog').addEventListener('close', () => {
+      clear($('media-viewer-stage'));
+    });
+    $('media-viewer-dialog').addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') stepMediaViewer(-1);
+      else if (e.key === 'ArrowRight') stepMediaViewer(1);
+    });
+
+    // Generic dialog close buttons
+    for (const btn of document.querySelectorAll('[data-close-dialog]')) {
+      btn.addEventListener('click', () => {
+        const target = $(btn.dataset.closeDialog);
+        if (target?.open) target.close();
+      });
+    }
+
+    // Locations
+    $('new-location-btn').addEventListener('click', () => openLocationDialog());
+    $('empty-new-location-btn').addEventListener('click', () => openLocationDialog());
+    $('location-form').addEventListener('submit', submitLocationForm);
+
+    // Labels
+    initLabelSwatches();
+    $('new-label-btn').addEventListener('click', () => openLabelDialog());
+    $('empty-new-label-btn').addEventListener('click', () => openLabelDialog());
+    $('label-form').addEventListener('submit', submitLabelForm);
+    $('label-name').addEventListener('input', syncLabelPreview);
+    $('label-color-picker').addEventListener('input', (e) => {
+      $('label-color-hex').value = e.target.value;
+      syncLabelPreview();
+    });
+    $('label-color-hex').addEventListener('input', (e) => {
+      if (/^#[0-9a-fA-F]{6}$/.test(e.target.value.trim())) {
+        $('label-color-picker').value = e.target.value.trim();
+      }
+      syncLabelPreview();
+    });
+
+    // Homebox import
+    $('import-choose-btn').addEventListener('click', () => $('import-file-input').click());
+    $('import-file-input').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) handleImportFile(file);
+    });
+    wireDropzone($('import-dropzone'), (files) => handleImportFile(files[0]));
+    $('import-reset-btn').addEventListener('click', resetImportWizard);
+    $('import-cancel-preview-btn').addEventListener('click', resetImportWizard);
+    $('import-another-btn').addEventListener('click', resetImportWizard);
+    $('import-commit-btn').addEventListener('click', commitHomeboxImport);
+    $('import-view-items-btn').addEventListener('click', () => switchView('items'));
+
+    // Storage & sessions
+    $('sessions-refresh-btn').addEventListener('click', refreshSessionsAndStats);
+    $('revoke-all-sessions-btn').addEventListener('click', revokeAllSessions);
+
+    installGlobalDragGuards();
+    installDialogLightDismissFallback();
+  }
+
+  // ==================== INIT ====================
+
+  bindEvents();
+  bootstrap();
+})();
