@@ -1,0 +1,23 @@
+package com.inventory.app
+
+import android.app.Application
+import com.inventory.app.server.LanServerDependencies
+import com.inventory.app.server.LanServerService
+
+class InventoryApplication : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        LanServerService.dependenciesProvider = {
+            LanServerDependencies(
+                repository = container.repository,
+                blobStore = container.blobStore,
+                importCoordinator = container.importCoordinator,
+                thumbnailGenerator = container.thumbnailGenerator,
+            )
+        }
+    }
+}
