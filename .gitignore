@@ -1,5 +1,6 @@
-# Handoff (local only — never commit)
+# Handoff & local SDD scratch (local only — never commit)
 docs/HANDOFF.md
+.superpowers/
 
 # Android / Gradle
 *.iml

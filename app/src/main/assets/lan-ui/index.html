@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Inventory — LAN Workspace</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-relevant="additions text"></div>
+
+  <!-- Global drag overlay hint -->
+  <div id="drag-overlay" class="drag-overlay" hidden aria-hidden="true">
+    <div class="drag-overlay-card">
+      <svg class="icon icon-lg" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+      </svg>
+      <span>Drop file into the upload zone</span>
+    </div>
+  </div>
+
+  <!-- Bootstrap splash while checking active cookie session -->
+  <section id="view-loading" class="boot-screen" aria-label="Connecting to server">
+    <div class="boot-card">
+      <div class="brand-mark" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24">
+          <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
+          <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+        </svg>
+      </div>
+      <p class="boot-text">Checking session…</p>
+    </div>
+  </section>
+
+  <!-- Pairing Gate -->
+  <main id="view-pair" class="pair-shell" hidden>
+    <div class="pair-card">
+      <div class="pair-brand">
+        <div class="brand-mark brand-mark-lg" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24">
+            <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
+            <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Inventory LAN</h1>
+          <p class="pair-subtitle">Enter the 6-digit pairing PIN shown on your phone.</p>
+        </div>
+      </div>
+
+      <form id="pair-form" class="pair-form" novalidate>
+        <div class="field">
+          <label for="pair-pin">Pairing PIN</label>
+          <input
+            id="pair-pin"
+            name="pin"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            autocomplete="one-time-code"
+            placeholder="000000"
+            aria-describedby="pair-pin-hint"
+            class="pin-input mono"
+            required
+          >
+          <span id="pair-pin-hint" class="field-hint">6 digits, rotates every 5 minutes.</span>
+        </div>
+
+        <div class="field">
+          <label for="pair-label">Device label</label>
+          <input
+            id="pair-label"
+            name="clientLabel"
+            type="text"
+            maxlength="120"
+            autocomplete="off"
+            placeholder="MacBook Browser"
+          >
+        </div>
+
+        <div id="pair-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div id="pair-lockout" class="inline-alert inline-alert-warn" role="alert" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 7v5l3 2"/>
+          </svg>
+          <span id="pair-lockout-text"></span>
+        </div>
+
+        <button id="pair-submit" type="submit" class="btn btn-primary btn-block">
+          <span>Pair device</span>
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- Authenticated Application Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobile-nav-btn" type="button" class="btn btn-icon mobile-only" aria-label="Toggle navigation" aria-expanded="false" aria-controls="primary-nav">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+        </button>
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24">
+              <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
+              <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+            </svg>
+          </div>
+          <span class="brand-name">Inventory</span>
+        </div>
+      </div>
+
+      <nav id="primary-nav" class="primary-nav" aria-label="Primary">
+        <button type="button" class="nav-tab is-active" data-view="items" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
+            <path d="M4 7.5 12 12l8-4.5"/>
+          </svg>
+          <span>Items</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="locations">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+          </svg>
+          <span>Locations</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="labels">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L3 13V4h9l8.59 8.59a2 2 0 0 1 0 .82Z"/>
+            <circle cx="7.5" cy="8.5" r="1.25"/>
+          </svg>
+          <span>Labels</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="import">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+          <span>Import</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="sessions">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2"/>
+            <path d="M8 20h8M12 16v4"/>
+          </svg>
+          <span>Storage &amp; Sessions</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="refresh-all-btn" type="button" class="btn btn-ghost btn-sm" title="Refresh data" aria-label="Refresh data">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <path d="M21 3v6h-6"/>
+          </svg>
+          <span class="hide-narrow">Refresh</span>
+        </button>
+        <button id="logout-btn" type="button" class="btn btn-ghost btn-sm">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
+          </svg>
+          <span>Log out</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content">
+      <!-- ==================== VIEW: ITEMS ==================== -->
+      <section id="view-items" class="view-panel" aria-labelledby="items-heading">
+        <div class="items-layout">
+          <aside id="location-sidebar" class="sidebar" aria-label="Filter by location">
+            <div class="sidebar-header">
+              <span class="sidebar-title">Locations</span>
+              <button id="toggle-sidebar-btn" type="button" class="btn btn-icon btn-xs" aria-label="Collapse locations sidebar" aria-expanded="true" aria-controls="location-filter-tree">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6"/>
+                </svg>
+              </button>
+            </div>
+            <div id="location-filter-tree" class="location-tree"></div>
+          </aside>
+
+          <div class="items-workspace">
+            <div class="workspace-header">
+              <div class="workspace-title-group">
+                <h1 id="items-heading" tabindex="-1">Items</h1>
+                <span id="items-count-badge" class="count-pill tabular">0</span>
+              </div>
+              <div class="workspace-actions">
+                <button id="expand-sidebar-btn" type="button" class="btn btn-secondary btn-sm" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"/>
+                  </svg>
+                  <span>Locations</span>
+                </button>
+                <div class="segmented" role="group" aria-label="View layout">
+                  <button id="view-mode-table" type="button" class="seg-btn is-active" aria-pressed="true" title="Table view">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 6h18M3 12h18M3 18h18"/>
+                    </svg>
+                    <span>Table</span>
+                  </button>
+                  <button id="view-mode-grid" type="button" class="seg-btn" aria-pressed="false" title="Grid view">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="3" y="3" width="7" height="7" rx="1"/>
+                      <rect x="14" y="3" width="7" height="7" rx="1"/>
+                      <rect x="3" y="14" width="7" height="7" rx="1"/>
+                      <rect x="14" y="14" width="7" height="7" rx="1"/>
+                    </svg>
+                    <span>Grid</span>
+                  </button>
+                </div>
+                <button id="new-item-btn" type="button" class="btn btn-primary">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14"/>
+                  </svg>
+                  <span>New item</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="toolbar">
+              <div class="search-field">
+                <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="m20 20-3.5-3.5"/>
+                </svg>
+                <label for="items-search" class="visually-hidden">Search items</label>
+                <input id="items-search" type="search" placeholder="Search name, serial, model, notes…" autocomplete="off">
+              </div>
+
+              <label class="archive-toggle">
+                <input id="items-archived-toggle" type="checkbox">
+                <span>Show archived</span>
+              </label>
+
+              <button id="clear-filters-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear filters</button>
+            </div>
+
+            <div id="label-filter-bar" class="chip-bar" role="group" aria-label="Filter by label" hidden></div>
+
+            <!-- Bulk Action Bar -->
+            <div id="bulk-action-bar" class="bulk-bar" role="region" aria-label="Bulk actions" hidden>
+              <div class="bulk-summary">
+                <strong id="bulk-selected-count" class="tabular">0 selected</strong>
+                <button id="bulk-clear-btn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+              </div>
+              <div class="bulk-controls">
+                <div class="bulk-group">
+                  <label for="bulk-location-select" class="visually-hidden">Target location</label>
+                  <select id="bulk-location-select"></select>
+                  <button id="bulk-move-btn" type="button" class="btn btn-secondary btn-sm">Move</button>
+                </div>
+                <div class="bulk-group">
+                  <label for="bulk-label-select" class="visually-hidden">Target label</label>
+                  <select id="bulk-label-select"></select>
+                  <button id="bulk-add-label-btn" type="button" class="btn btn-secondary btn-sm">Add label</button>
+                  <button id="bulk-remove-label-btn" type="button" class="btn btn-secondary btn-sm">Remove label</button>
+                </div>
+                <button id="bulk-archive-btn" type="button" class="btn btn-secondary btn-sm">Archive</button>
+                <button id="bulk-unarchive-btn" type="button" class="btn btn-secondary btn-sm">Unarchive</button>
+                <button id="bulk-delete-btn" type="button" class="btn btn-danger btn-sm">Delete</button>
+              </div>
+            </div>
+
+            <div id="items-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+
+            <!-- Table View -->
+            <div id="items-table-wrapper" class="table-wrapper" tabindex="0" role="region" aria-label="Inventory items table">
+              <table class="data-table items-table">
+                <caption class="visually-hidden">Inventory items</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" class="col-check">
+                      <input id="select-all-items" type="checkbox" aria-label="Select all visible items">
+                    </th>
+                    <th scope="col" class="col-thumb"><span class="visually-hidden">Photo</span></th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Location</th>
+                    <th scope="col">Labels</th>
+                    <th scope="col">Asset ID</th>
+                    <th scope="col" class="col-num">Qty</th>
+                    <th scope="col" class="col-num">Price</th>
+                    <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="items-table-body"></tbody>
+              </table>
+            </div>
+
+            <!-- Grid View -->
+            <div id="items-grid" class="items-grid" hidden></div>
+
+            <div id="items-empty" class="empty-state" hidden>
+              <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
+                <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+              </svg>
+              <h2 id="items-empty-title">No items yet</h2>
+              <p id="items-empty-text">Add your first item or import a Homebox CSV or ZIP backup.</p>
+              <div class="empty-actions">
+                <button id="empty-new-item-btn" type="button" class="btn btn-primary">New item</button>
+                <button id="empty-import-btn" type="button" class="btn btn-secondary">Import backup</button>
+              </div>
+            </div>
+
+            <div id="items-pagination" class="pagination-row" hidden>
+              <button id="load-more-items-btn" type="button" class="btn btn-secondary">Load more items</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: LOCATIONS ==================== -->
+      <section id="view-locations" class="view-panel" aria-labelledby="locations-heading" hidden>
+        <div class="page-header">
+          <div class="workspace-title-group">
+            <h1 id="locations-heading" tabindex="-1">Locations</h1>
+            <span id="locations-count-badge" class="count-pill tabular">0</span>
+          </div>
+          <button id="new-location-btn" type="button" class="btn btn-primary">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span>New location</span>
+          </button>
+        </div>
+        <div id="locations-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div id="locations-tree-container" class="card-surface tree-manager"></div>
+        <div id="locations-empty" class="empty-state" hidden>
+          <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+          </svg>
+          <h2>No locations yet</h2>
+          <p>Group items into rooms, closets, shelves, or bins.</p>
+          <button id="empty-new-location-btn" type="button" class="btn btn-primary">Create location</button>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: LABELS ==================== -->
+      <section id="view-labels" class="view-panel" aria-labelledby="labels-heading" hidden>
+        <div class="page-header">
+          <div class="workspace-title-group">
+            <h1 id="labels-heading" tabindex="-1">Labels</h1>
+            <span id="labels-count-badge" class="count-pill tabular">0</span>
+          </div>
+          <button id="new-label-btn" type="button" class="btn btn-primary">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span>New label</span>
+          </button>
+        </div>
+        <div id="labels-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div id="labels-grid" class="labels-grid"></div>
+        <div id="labels-empty" class="empty-state" hidden>
+          <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L3 13V4h9l8.59 8.59a2 2 0 0 1 0 .82Z"/>
+            <circle cx="7.5" cy="8.5" r="1.25"/>
+          </svg>
+          <h2>No labels yet</h2>
+          <p>Tag items with color-coded categories like Tools, Warranty, or Fragile.</p>
+          <button id="empty-new-label-btn" type="button" class="btn btn-primary">Create label</button>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: HOMEBOX IMPORT ==================== -->
+      <section id="view-import" class="view-panel" aria-labelledby="import-heading" hidden>
+        <div class="page-header">
+          <div class="workspace-title-group">
+            <h1 id="import-heading" tabindex="-1">Homebox Import</h1>
+          </div>
+          <button id="import-reset-btn" type="button" class="btn btn-secondary btn-sm" hidden>Start over</button>
+        </div>
+
+        <div id="import-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+
+        <!-- Step 1: Drop zone -->
+        <div id="import-step-upload" class="card-surface import-card">
+          <div id="import-dropzone" class="dropzone dropzone-lg">
+            <input id="import-file-input" type="file" accept=".csv,.zip,text/csv,application/zip" class="visually-hidden">
+            <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+            </svg>
+            <p class="dropzone-title">Drop a Homebox CSV or ZIP backup here</p>
+            <p class="dropzone-meta">Accepts <code>.csv</code> exports or full <code>.zip</code> backups with attachments.</p>
+            <button id="import-choose-btn" type="button" class="btn btn-primary">Choose file</button>
+            <p id="import-upload-status" class="dropzone-status" hidden></p>
+          </div>
+        </div>
+
+        <!-- Step 2: Preview -->
+        <div id="import-step-preview" class="card-surface import-card" hidden>
+          <div class="section-row">
+            <div>
+              <h2>Preview</h2>
+              <p class="meta-text">Detected format: <strong id="import-format" class="mono"></strong></p>
+            </div>
+            <span id="import-filename" class="count-pill mono"></span>
+          </div>
+
+          <dl class="stat-grid">
+            <div class="stat-tile"><dt>Locations to create</dt><dd id="prev-locations" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Labels to create</dt><dd id="prev-labels" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Items to create</dt><dd id="prev-items-create" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Existing matches</dt><dd id="prev-items-existing" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Attachments</dt><dd id="prev-attachments" class="tabular">0</dd></div>
+          </dl>
+
+          <fieldset class="conflict-fieldset">
+            <legend>When an item already exists</legend>
+            <label class="radio-card">
+              <input type="radio" name="conflictMode" value="SKIP" checked>
+              <span><strong>Skip existing</strong> — keep current local records unchanged.</span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="conflictMode" value="UPDATE">
+              <span><strong>Update existing</strong> — overwrite matching items with backup values.</span>
+            </label>
+          </fieldset>
+
+          <div id="import-warnings-wrap" hidden>
+            <h3>Warnings (<span id="import-warnings-count" class="tabular">0</span>)</h3>
+            <div class="table-wrapper" tabindex="0" role="region" aria-label="Import preview warnings">
+              <table class="data-table">
+                <caption class="visually-hidden">Import preview warnings</caption>
+                <thead>
+                  <tr><th scope="col">Row</th><th scope="col">Field</th><th scope="col">Message</th></tr>
+                </thead>
+                <tbody id="import-warnings-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button id="import-cancel-preview-btn" type="button" class="btn btn-secondary">Cancel</button>
+            <button id="import-commit-btn" type="button" class="btn btn-primary">Commit import</button>
+          </div>
+        </div>
+
+        <!-- Step 3: Commit report -->
+        <div id="import-step-report" class="card-surface import-card" hidden>
+          <div class="section-row">
+            <div>
+              <h2>Import complete</h2>
+              <p class="meta-text">Mode: <strong id="report-mode" class="mono"></strong> · Format: <strong id="report-format" class="mono"></strong></p>
+            </div>
+          </div>
+
+          <dl class="stat-grid">
+            <div class="stat-tile"><dt>Locations created</dt><dd id="rep-locations" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Labels created</dt><dd id="rep-labels" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Items created</dt><dd id="rep-items-created" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Items updated</dt><dd id="rep-items-updated" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Items skipped</dt><dd id="rep-items-skipped" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Attachments</dt><dd id="rep-attachments" class="tabular">0</dd></div>
+          </dl>
+
+          <div id="import-errors-wrap" hidden>
+            <h3>Row errors (<span id="import-errors-count" class="tabular">0</span>)</h3>
+            <div class="table-wrapper" tabindex="0" role="region" aria-label="Import row errors">
+              <table class="data-table">
+                <caption class="visually-hidden">Import row errors</caption>
+                <thead>
+                  <tr><th scope="col">Row</th><th scope="col">Field</th><th scope="col">Message</th></tr>
+                </thead>
+                <tbody id="import-errors-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button id="import-another-btn" type="button" class="btn btn-secondary">Import another file</button>
+            <button id="import-view-items-btn" type="button" class="btn btn-primary">View items</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: STORAGE & SESSIONS ==================== -->
+      <section id="view-sessions" class="view-panel" aria-labelledby="sessions-heading" hidden>
+        <div class="page-header">
+          <div class="workspace-title-group">
+            <h1 id="sessions-heading" tabindex="-1">Storage &amp; Sessions</h1>
+          </div>
+          <button id="sessions-refresh-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+
+        <div id="sessions-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+
+        <div class="card-surface section-card">
+          <h2>Storage usage</h2>
+          <dl class="stat-grid">
+            <div class="stat-tile"><dt>Items</dt><dd id="stat-items" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Locations</dt><dd id="stat-locations" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Labels</dt><dd id="stat-labels" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Attachments</dt><dd id="stat-attachments" class="tabular">0</dd></div>
+            <div class="stat-tile"><dt>Media used</dt><dd id="stat-media-bytes" class="tabular">0 B</dd></div>
+            <div class="stat-tile"><dt>Free space</dt><dd id="stat-free-bytes" class="tabular">0 B</dd></div>
+            <div class="stat-tile"><dt>Sync version</dt><dd id="stat-sync-version" class="tabular mono">0</dd></div>
+          </dl>
+          <div class="storage-meter">
+            <div class="storage-meter-labels">
+              <span id="storage-meter-summary">Media storage</span>
+              <span id="storage-meter-pct" class="tabular">0%</span>
+            </div>
+            <progress id="storage-progress" value="0" max="100" aria-label="Media storage usage"></progress>
+          </div>
+        </div>
+
+        <div class="card-surface section-card">
+          <div class="section-row">
+            <h2>Active paired devices</h2>
+            <button id="revoke-all-sessions-btn" type="button" class="btn btn-danger btn-sm">Revoke all sessions</button>
+          </div>
+          <div class="table-wrapper" tabindex="0" role="region" aria-label="Active paired devices">
+            <table class="data-table">
+              <caption class="visually-hidden">Active paired devices</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Device</th>
+                  <th scope="col">Paired</th>
+                  <th scope="col">Last active</th>
+                  <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="sessions-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== ITEM CREATE/EDIT DRAWER ==================== -->
+  <dialog id="item-drawer" class="drawer-dialog" aria-labelledby="item-drawer-title">
+    <div class="drawer-surface">
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <h1 id="item-drawer-title">New item</h1>
+          <span id="item-drawer-subtitle" class="meta-text mono"></span>
+        </div>
+        <button id="item-drawer-close" type="button" class="btn btn-icon" aria-label="Close item editor">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <div id="item-form-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+
+        <form id="item-form" class="item-form" novalidate>
+          <section class="form-section">
+            <h2>Core details</h2>
+            <div class="form-grid">
+              <div class="field span-2">
+                <label for="item-name">Name <span class="req">*</span></label>
+                <input id="item-name" name="name" type="text" required autocomplete="off" autofocus>
+              </div>
+              <div class="field span-2">
+                <label for="item-description">Description</label>
+                <textarea id="item-description" name="description" rows="2"></textarea>
+              </div>
+              <div class="field">
+                <label for="item-location">Location</label>
+                <select id="item-location" name="locationId"></select>
+              </div>
+              <div class="field">
+                <label for="item-quantity">Quantity</label>
+                <input id="item-quantity" name="quantity" type="number" min="0" step="1" value="1">
+              </div>
+              <div class="field">
+                <label for="item-asset-id">Asset ID</label>
+                <input id="item-asset-id" name="assetId" type="text" class="mono" autocomplete="off">
+              </div>
+              <div class="field field-checkbox">
+                <label class="checkbox-row" for="item-archived">
+                  <input id="item-archived" name="archived" type="checkbox">
+                  <span>Archived</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Labels</span>
+              <div id="item-label-picker" class="chip-picker" role="group" aria-label="Item labels"></div>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <h2>Hardware &amp; identifiers</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="item-manufacturer">Manufacturer</label>
+                <input id="item-manufacturer" name="manufacturer" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="item-model">Model number</label>
+                <input id="item-model" name="modelNumber" type="text" class="mono" autocomplete="off">
+              </div>
+              <div class="field span-2">
+                <label for="item-serial">Serial number</label>
+                <input id="item-serial" name="serialNumber" type="text" class="mono" autocomplete="off">
+              </div>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <h2>Purchase &amp; warranty</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="item-price">Purchase price</label>
+                <input id="item-price" name="purchasePrice" type="number" min="0" step="0.01" placeholder="0.00" class="tabular">
+              </div>
+              <div class="field">
+                <label for="item-currency">Currency</label>
+                <input id="item-currency" name="currency" type="text" maxlength="8" value="USD" class="mono">
+              </div>
+              <div class="field span-2">
+                <label for="item-purchase-from">Purchased from</label>
+                <input id="item-purchase-from" name="purchaseFrom" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="item-purchase-date">Purchase date</label>
+                <input id="item-purchase-date" name="purchaseDate" type="date">
+              </div>
+              <div class="field">
+                <label for="item-warranty-date">Warranty expires</label>
+                <input id="item-warranty-date" name="warrantyExpiresAt" type="date">
+              </div>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <h2>Notes</h2>
+            <div class="field">
+              <label for="item-notes" class="visually-hidden">Notes</label>
+              <textarea id="item-notes" name="notes" rows="3"></textarea>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <div class="section-row">
+              <h2>Custom fields</h2>
+              <button id="add-custom-field-btn" type="button" class="btn btn-secondary btn-xs">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+                <span>Add field</span>
+              </button>
+            </div>
+            <div id="custom-fields-list" class="custom-fields-list"></div>
+          </section>
+        </form>
+
+        <!-- Rich Media Panel -->
+        <section id="media-section" class="form-section">
+          <div class="section-row">
+            <h2>Attachments</h2>
+            <span id="attachments-count" class="count-pill tabular">0</span>
+          </div>
+
+          <div id="media-dropzone" class="dropzone">
+            <input id="media-file-input" type="file" multiple class="visually-hidden">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+            </svg>
+            <p class="dropzone-title">Drop photos, videos, PDFs, or files</p>
+            <button id="media-choose-btn" type="button" class="btn btn-secondary btn-sm">Choose files</button>
+            <p id="media-queue-hint" class="field-hint" hidden></p>
+          </div>
+
+          <div id="media-upload-progress" class="upload-queue" hidden></div>
+          <div id="media-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+          <div id="attachments-grid" class="attachments-grid"></div>
+        </section>
+      </div>
+
+      <div class="drawer-footer">
+        <button id="item-delete-btn" type="button" class="btn btn-danger" hidden>Delete item</button>
+        <div class="drawer-footer-right">
+          <button id="item-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+          <button id="item-save-btn" type="submit" form="item-form" class="btn btn-primary">Save item</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== LOCATION DIALOG ==================== -->
+  <dialog id="location-dialog" class="modal-dialog" closedby="any" aria-labelledby="location-dialog-title">
+    <form id="location-form" class="modal-surface" novalidate>
+      <div class="modal-header">
+        <h1 id="location-dialog-title">New location</h1>
+        <button type="button" class="btn btn-icon" data-close-dialog="location-dialog" aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="location-form-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div class="field">
+          <label for="location-name">Name <span class="req">*</span></label>
+          <input id="location-name" type="text" required autocomplete="off" autofocus>
+        </div>
+        <div class="field">
+          <label for="location-parent">Parent location</label>
+          <select id="location-parent"></select>
+        </div>
+        <div class="field">
+          <label for="location-description">Description</label>
+          <textarea id="location-description" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="location-dialog">Cancel</button>
+        <button id="location-save-btn" type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== LABEL DIALOG ==================== -->
+  <dialog id="label-dialog" class="modal-dialog" closedby="any" aria-labelledby="label-dialog-title">
+    <form id="label-form" class="modal-surface" novalidate>
+      <div class="modal-header">
+        <h1 id="label-dialog-title">New label</h1>
+        <button type="button" class="btn btn-icon" data-close-dialog="label-dialog" aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="label-form-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div class="field">
+          <label for="label-name">Name <span class="req">*</span></label>
+          <input id="label-name" type="text" required autocomplete="off" autofocus>
+        </div>
+        <div class="field">
+          <label for="label-color-hex">Color</label>
+          <div class="color-picker-row">
+            <input id="label-color-picker" type="color" value="#0f6b6e" aria-label="Pick label color">
+            <input id="label-color-hex" type="text" value="#0f6b6e" maxlength="9" class="mono" pattern="^#[0-9a-fA-F]{3,8}$">
+            <span id="label-preview-badge" class="label-badge">Preview</span>
+          </div>
+          <div id="label-swatches" class="swatch-row" role="group" aria-label="Preset colors"></div>
+        </div>
+        <div class="field">
+          <label for="label-description">Description</label>
+          <textarea id="label-description" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="label-dialog">Cancel</button>
+        <button id="label-save-btn" type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== MEDIA VIEWER / LIGHTBOX ==================== -->
+  <dialog id="media-viewer-dialog" class="lightbox-dialog" closedby="any" aria-labelledby="media-viewer-title">
+    <div class="lightbox-surface">
+      <div class="lightbox-header">
+        <div class="lightbox-title-wrap">
+          <h1 id="media-viewer-title" class="lightbox-title">Attachment</h1>
+          <span id="media-viewer-meta" class="meta-text tabular"></span>
+        </div>
+        <div class="lightbox-actions">
+          <a id="media-viewer-download" class="btn btn-secondary btn-sm" download>Download</a>
+          <button type="button" class="btn btn-icon" data-close-dialog="media-viewer-dialog" aria-label="Close viewer">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="media-viewer-stage" class="lightbox-stage"></div>
+      <div class="lightbox-footer">
+        <button id="media-prev-btn" type="button" class="btn btn-secondary btn-sm">Previous</button>
+        <span id="media-counter" class="meta-text tabular"></span>
+        <button id="media-next-btn" type="button" class="btn btn-secondary btn-sm">Next</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== CONFIRM DIALOG ==================== -->
+  <dialog id="confirm-dialog" class="modal-dialog modal-sm" aria-labelledby="confirm-title">
+    <form method="dialog" class="modal-surface">
+      <div class="modal-header">
+        <h1 id="confirm-title">Confirm</h1>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button value="cancel" type="submit" class="btn btn-secondary" autofocus>Cancel</button>
+        <button id="confirm-accept-btn" value="confirm" type="submit" class="btn btn-danger">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/api.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
