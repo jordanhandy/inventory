@@ -223,7 +223,7 @@ class HomeboxSqliteReader {
         val rows = queryExistingColumns(
             runner = runner,
             tableName = tableName,
-            wantedColumns = listOf("item_id", "name", "text_value", "number_value", "boolean_value", "time_value", "value"),
+            wantedColumns = listOf("item_id", "name", "type", "text_value", "number_value", "boolean_value", "time_value", "value"),
         )
         val grouped = LinkedHashMap<String, LinkedHashMap<String, String>>()
         for (row in rows) {
@@ -379,14 +379,16 @@ class HomeboxSqliteReader {
         "\"${name.replace("\"", "\"\"")}\""
 
     private fun extractFieldValue(row: Map<String, Any?>): String? {
+        when (row.stringOrNull("type")?.trim()?.lowercase()) {
+            "text" -> return row.stringOrNull("text_value")?.trim()?.takeIf { it.isNotEmpty() }
+            "number" -> return row["number_value"]?.let(::formatNumber)
+            "boolean" -> return row["boolean_value"]?.let { parseBoolean(it)?.toString() }
+            "time" -> return row.stringOrNull("time_value")?.trim()?.takeIf { it.isNotEmpty() }
+        }
         row.stringOrNull("text_value")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        row["boolean_value"]?.let { raw ->
-            parseBoolean(raw)?.let { return it.toString() }
-        }
-        row["number_value"]?.let { raw ->
-            return formatNumber(raw)
-        }
+        row["number_value"]?.let { raw -> formatNumber(raw)?.let { return it } }
         row.stringOrNull("time_value")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        row["boolean_value"]?.let { raw -> parseBoolean(raw)?.let { return it.toString() } }
         return row.stringOrNull("value")?.trim()?.takeIf { it.isNotEmpty() }
     }
 

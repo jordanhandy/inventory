@@ -115,4 +115,19 @@ class HomeboxCsvParserTest {
         assertTrue(result.items.isEmpty())
         assertTrue(result.warnings.isEmpty())
     }
+
+    @Test
+    fun `omitted currency stays null instead of defaulting to USD`() {
+        val csv = """
+            name,currency
+            Camera,
+            Lens,EUR
+        """.trimIndent()
+
+        val result = parser.parse(csv.byteInputStream(Charsets.UTF_8))
+
+        assertEquals(2, result.items.size)
+        assertNull(result.items[0].currency)
+        assertEquals("EUR", result.items[1].currency)
+    }
 }

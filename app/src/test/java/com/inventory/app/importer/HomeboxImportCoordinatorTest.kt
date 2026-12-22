@@ -278,6 +278,14 @@ class HomeboxImportCoordinatorTest {
         assertTrue(report.errors.any { it.message.contains("loc-root") })
         // Original caller directory must remain untouched after commit cleanup.
         assertTrue(File(backupDir, "homebox.db").exists())
+
+        // Re-importing after a tombstoned homeboxId collision must reuse the active location instead of duplicating it.
+        val preview2 = coordinator.previewDirectory(backupDir)
+        assertEquals(0, preview2.locationsToCreate)
+        val report2 = coordinator.commit(preview2.importToken, ConflictMode.UPDATE)
+        assertEquals(0, report2.locationsCreated)
+        assertEquals(2, repository.listLocations().size)
+        assertEquals(1, repository.listLocations().count { it.name == "Home" && it.parentId == null })
     }
 
     @Test
@@ -360,6 +368,139 @@ class HomeboxImportCoordinatorTest {
         val drill = data.items.single { it.homeboxId == "item-1" }
         assertEquals(19995L, drill.purchasePriceCents)
         assertEquals(mapOf("voltage" to "18V", "insured" to "true"), drill.customFields)
+    }
+
+    @Test
+    fun `commit CSV UPDATE without currency column preserves existing EUR currency`() = runTest {
+        val initialCsv = """
+            HB.name,HB.location,HB.asset_id,HB.currency,HB.notes
+            Espresso Machine,Kitchen,K-1,EUR,Original note
+        """.trimIndent()
+        val p1 = coordinator.previewCsv(initialCsv.byteInputStream(Charsets.UTF_8))
+        coordinator.commit(p1.importToken, ConflictMode.SKIP)
+        assertEquals("EUR", repository.listItems().single().item.currency)
+
+        val updateCsv = """
+            HB.name,HB.location,HB.asset_id,HB.notes
+            Espresso Machine,Kitchen,K-1,Updated note
+        """.trimIndent()
+        val p2 = coordinator.previewCsv(updateCsv.byteInputStream(Charsets.UTF_8))
+        val r2 = coordinator.commit(p2.importToken, ConflictMode.UPDATE)
+        assertEquals(1, r2.itemsUpdated)
+
+        val updated = repository.listItems().single().item
+        assertEquals("EUR", updated.currency)
+        assertEquals("Updated note", updated.notes)
+    }
+
+    @Test
+    fun `HomeboxSqliteReader dispatches item_fields on type when boolean_value defaults to zero`() {
+        val dbFile = tempFolder.newFile("typed-fields.db")
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT)")
+                stmt.execute(
+                    """
+                    CREATE TABLE item_fields (
+                        item_id TEXT,
+                        name TEXT,
+                        type TEXT,
+                        text_value TEXT,
+                        number_value REAL,
+                        boolean_value INTEGER DEFAULT 0,
+                        time_value TEXT
+                    )
+                    """.trimIndent(),
+                )
+                stmt.execute("INSERT INTO items VALUES ('i-1', 'Boiler')")
+                stmt.execute("INSERT INTO item_fields (item_id, name, type, number_value, boolean_value) VALUES ('i-1', 'pressure_bar', 'number', 2.5, 0)")
+                stmt.execute("INSERT INTO item_fields (item_id, name, type, time_value, boolean_value) VALUES ('i-1', 'inspected_at', 'time', '2025-06-01T10:00:00Z', 0)")
+                stmt.execute("INSERT INTO item_fields (item_id, name, type, text_value, boolean_value) VALUES ('i-1', 'vendor', 'text', 'Acme', 0)")
+                stmt.execute("INSERT INTO item_fields (item_id, name, type, boolean_value) VALUES ('i-1', 'active', 'boolean', 0)")
+            }
+        }
+
+        val data = JdbcSqliteQueryRunner(dbFile).use { runner ->
+            HomeboxSqliteReader().read(runner)
+        }
+
+        assertEquals(
+            mapOf(
+                "pressure_bar" to "2.5",
+                "inspected_at" to "2025-06-01T10:00:00Z",
+                "vendor" to "Acme",
+                "active" to "false",
+            ),
+            data.items.single().customFields,
+        )
+    }
+
+    @Test
+    fun `previewZip rejects archive exceeding max uncompressed bytes and cleans up temp files`() = runTest {
+        val limitedCoordinator = HomeboxImportCoordinator(
+            repository = repository,
+            blobStore = blobStore,
+            thumbnailGenerator = object : ThumbnailGenerator {
+                override suspend fun generate(
+                    sourceFile: File,
+                    thumbOutputFile: File,
+                    kind: AttachmentKind,
+                    mimeType: String,
+                ): MediaMetadata = MediaMetadata()
+            },
+            tempDir = stagingDir,
+            sqliteRunnerFactory = { file -> JdbcSqliteQueryRunner(file) },
+            maxZipUncompressedBytes = 64L,
+            maxZipEntries = 10,
+        )
+        val zipBytes = buildZip(
+            mapOf("export.csv" to ("name,description\nItem," + "x".repeat(200)).toByteArray(Charsets.UTF_8)),
+        )
+
+        var threw = false
+        try {
+            limitedCoordinator.previewZip(ByteArrayInputStream(zipBytes))
+        } catch (_: SecurityException) {
+            threw = true
+        }
+        assertTrue("Expected SecurityException for oversized ZIP", threw)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `previewZip rejects archive exceeding max entry count and cleans up temp files`() = runTest {
+        val limitedCoordinator = HomeboxImportCoordinator(
+            repository = repository,
+            blobStore = blobStore,
+            thumbnailGenerator = object : ThumbnailGenerator {
+                override suspend fun generate(
+                    sourceFile: File,
+                    thumbOutputFile: File,
+                    kind: AttachmentKind,
+                    mimeType: String,
+                ): MediaMetadata = MediaMetadata()
+            },
+            tempDir = stagingDir,
+            sqliteRunnerFactory = { file -> JdbcSqliteQueryRunner(file) },
+            maxZipUncompressedBytes = 1024L * 1024L,
+            maxZipEntries = 2,
+        )
+        val zipBytes = buildZip(
+            mapOf(
+                "a.txt" to "1".toByteArray(),
+                "b.txt" to "2".toByteArray(),
+                "c.txt" to "3".toByteArray(),
+            ),
+        )
+
+        var threw = false
+        try {
+            limitedCoordinator.previewZip(ByteArrayInputStream(zipBytes))
+        } catch (_: SecurityException) {
+            threw = true
+        }
+        assertTrue("Expected SecurityException for too many ZIP entries", threw)
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
     }
 
     private fun createSampleHomeboxDb(dbFile: File) {

@@ -17,7 +17,7 @@ data class ParsedHomeboxItem(
     val assetId: String? = null,
     val quantity: Int? = null,
     val purchasePriceCents: Long? = null,
-    val currency: String = "USD",
+    val currency: String? = null,
     val purchaseFrom: String = "",
     val purchaseDate: String? = null,
     val manufacturer: String = "",
@@ -65,7 +65,7 @@ class HomeboxCsvParser {
             var assetId: String? = null
             var quantity: Int? = null
             var purchasePriceCents: Long? = null
-            var currency = "USD"
+            var currency: String? = null
             var purchaseFrom = ""
             var purchaseDate: String? = null
             var manufacturer = ""

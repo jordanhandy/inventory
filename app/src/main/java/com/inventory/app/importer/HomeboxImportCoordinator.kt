@@ -36,7 +36,14 @@ class HomeboxImportCoordinator(
     private val sqliteRunnerFactory: (File) -> SqliteQueryRunner = { AndroidSqliteQueryRunner(it) },
     private val clock: () -> Long = System::currentTimeMillis,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val maxZipUncompressedBytes: Long = DEFAULT_MAX_ZIP_UNCOMPRESSED_BYTES,
+    private val maxZipEntries: Int = DEFAULT_MAX_ZIP_ENTRIES,
 ) {
+    init {
+        require(maxZipUncompressedBytes > 0L) { "maxZipUncompressedBytes must be positive" }
+        require(maxZipEntries > 0) { "maxZipEntries must be positive" }
+    }
+
     private val csvParser = HomeboxCsvParser()
     private val sqliteReader = HomeboxSqliteReader()
 
@@ -175,8 +182,34 @@ class HomeboxImportCoordinator(
         val data = sqliteRunnerFactory(dbFile).use { runner -> sqliteReader.read(runner) }
         val warnings = data.warnings.toMutableList()
         val activeLocations = repository.listLocations()
-        val seenLocationHomeboxIds = activeLocations.mapNotNull { it.homeboxId }.toMutableSet()
-        val locationsToCreate = data.locations.count { seenLocationHomeboxIds.add(it.homeboxId) }
+        val tombstonedLocationHomeboxIds = repository.listLocations(updatedSince = -1L)
+            .filter { it.deletedAt != null }
+            .mapNotNull { it.homeboxId }
+            .toSet()
+        val plannedLocationIdByHomeboxId = activeLocations
+            .mapNotNull { loc -> loc.homeboxId?.let { it to loc.id } }
+            .toMap()
+            .toMutableMap()
+        val plannedLocationIdByKey = activeLocations
+            .associate { LocationKey(it.parentId, it.name.normalizeKey()) to it.id }
+            .toMutableMap()
+        var locationsToCreate = 0
+        for (loc in sortLocationsParentsFirst(data.locations, mutableListOf())) {
+            if (plannedLocationIdByHomeboxId.containsKey(loc.homeboxId)) continue
+            val parentId = loc.parentHomeboxId?.let { plannedLocationIdByHomeboxId[it] }
+            val key = LocationKey(parentId, loc.name.normalizeKey())
+            if (loc.homeboxId in tombstonedLocationHomeboxIds) {
+                val existingByKey = plannedLocationIdByKey[key]
+                if (existingByKey != null) {
+                    plannedLocationIdByHomeboxId[loc.homeboxId] = existingByKey
+                    continue
+                }
+            }
+            val syntheticId = "planned-${locationsToCreate}"
+            plannedLocationIdByHomeboxId[loc.homeboxId] = syntheticId
+            plannedLocationIdByKey.putIfAbsent(key, syntheticId)
+            locationsToCreate++
+        }
 
         val activeLabels = repository.listLabels()
         val seenLabelHomeboxIds = activeLabels.mapNotNull { it.homeboxId }.toMutableSet()
@@ -308,7 +341,7 @@ class HomeboxImportCoordinator(
                             modelNumber = row.modelNumber,
                             serialNumber = row.serialNumber,
                             purchasePriceCents = row.purchasePriceCents,
-                            currency = row.currency,
+                            currency = row.currency?.takeIf { it.isNotBlank() } ?: "USD",
                             purchaseFrom = row.purchaseFrom,
                             purchaseDate = row.purchaseDate,
                             warrantyExpiresAt = row.warrantyExpiresAt,
@@ -347,7 +380,7 @@ class HomeboxImportCoordinator(
                             modelNumber = row.modelNumber.ifBlank { existing.modelNumber },
                             serialNumber = row.serialNumber.ifBlank { existing.serialNumber },
                             purchasePriceCents = row.purchasePriceCents ?: existing.purchasePriceCents,
-                            currency = row.currency.ifBlank { existing.currency },
+                            currency = row.currency?.takeIf { it.isNotBlank() } ?: existing.currency,
                             purchaseFrom = row.purchaseFrom.ifBlank { existing.purchaseFrom },
                             purchaseDate = row.purchaseDate ?: existing.purchaseDate,
                             warrantyExpiresAt = row.warrantyExpiresAt ?: existing.warrantyExpiresAt,
@@ -436,16 +469,26 @@ class HomeboxImportCoordinator(
                 .mapNotNull { it.homeboxId }
                 .toSet()
 
-            val locationIdByHomeboxId = repository.listLocations()
+            val activeLocations = repository.listLocations()
+            val locationIdByHomeboxId = activeLocations
                 .mapNotNull { loc -> loc.homeboxId?.let { it to loc.id } }
                 .toMap()
+                .toMutableMap()
+            val locationIdByKey = activeLocations
+                .associate { LocationKey(it.parentId, it.name.normalizeKey()) to it.id }
                 .toMutableMap()
 
             val orderedLocations = sortLocationsParentsFirst(data.locations, errors)
             for (loc in orderedLocations) {
                 if (locationIdByHomeboxId.containsKey(loc.homeboxId)) continue
                 val parentId = loc.parentHomeboxId?.let { locationIdByHomeboxId[it] }
+                val key = LocationKey(parentId, loc.name.normalizeKey())
                 val homeboxIdToStore = if (loc.homeboxId in tombstonedLocationHomeboxIds) {
+                    val existingByKey = locationIdByKey[key]
+                    if (existingByKey != null) {
+                        locationIdByHomeboxId[loc.homeboxId] = existingByKey
+                        continue
+                    }
                     errors.add(
                         ImportRowWarning(
                             rowNumber = 0,
@@ -469,6 +512,7 @@ class HomeboxImportCoordinator(
                     ),
                 )
                 locationIdByHomeboxId[loc.homeboxId] = created.id
+                locationIdByKey.putIfAbsent(key, created.id)
                 locationsCreated++
             }
 
@@ -729,9 +773,15 @@ class HomeboxImportCoordinator(
     private fun extractZipSafely(inputStream: InputStream, extractDir: File) {
         val canonicalRoot = extractDir.canonicalPath
         val canonicalPrefix = canonicalRoot + File.separator
+        var entryCount = 0
+        var totalBytesExtracted = 0L
         ZipInputStream(BufferedInputStream(inputStream)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
+                entryCount++
+                if (entryCount > maxZipEntries) {
+                    throw SecurityException("ZIP archive exceeds maximum entry count ($maxZipEntries)")
+                }
                 val targetFile = File(extractDir, entry.name)
                 val canonicalTarget = targetFile.canonicalPath
                 if (canonicalTarget != canonicalRoot && !canonicalTarget.startsWith(canonicalPrefix)) {
@@ -744,11 +794,38 @@ class HomeboxImportCoordinator(
                         throw SecurityException("Zip entry escapes target directory: ${entry.name}")
                     }
                     targetFile.parentFile?.mkdirs()
-                    copyStreamToFile(zip, targetFile)
+                    totalBytesExtracted += copyZipEntryWithLimit(
+                        zip = zip,
+                        target = targetFile,
+                        remainingBytes = maxZipUncompressedBytes - totalBytesExtracted,
+                    )
                 }
                 zip.closeEntry()
             }
         }
+    }
+
+    private fun copyZipEntryWithLimit(
+        zip: ZipInputStream,
+        target: File,
+        remainingBytes: Long,
+    ): Long {
+        var written = 0L
+        FileOutputStream(target).use { output ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            while (true) {
+                val read = zip.read(buffer)
+                if (read == -1) break
+                written += read
+                if (written > remainingBytes) {
+                    throw SecurityException(
+                        "ZIP archive exceeds maximum uncompressed size ($maxZipUncompressedBytes bytes)",
+                    )
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return written
     }
 
     private fun copyDirectorySafely(sourceDir: File, targetDir: File) {
@@ -876,6 +953,8 @@ class HomeboxImportCoordinator(
     }
 
     companion object {
+        const val DEFAULT_MAX_ZIP_UNCOMPRESSED_BYTES: Long = 512L * 1024 * 1024
+        const val DEFAULT_MAX_ZIP_ENTRIES: Int = 10_000
         private const val STAGED_CSV_NAME = "source.csv"
         private const val EXTRACTED_DIR_NAME = "extracted"
         private const val COPY_BUFFER_BYTES = 64 * 1024
