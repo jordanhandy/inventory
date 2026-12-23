@@ -5,6 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 @Entity(
     tableName = "locations",
@@ -23,6 +24,7 @@ import androidx.room.PrimaryKey
         Index(value = ["deletedAt"]),
     ],
 )
+@Serializable
 data class LocationEntity(
     @PrimaryKey val id: String,
     val parentId: String? = null,
@@ -43,6 +45,7 @@ data class LocationEntity(
         Index(value = ["deletedAt"]),
     ],
 )
+@Serializable
 data class LabelEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -72,6 +75,7 @@ data class LabelEntity(
         Index(value = ["deletedAt"]),
     ],
 )
+@Serializable
 data class ItemEntity(
     @PrimaryKey val id: String,
     val locationId: String? = null,
@@ -155,6 +159,7 @@ data class ItemLabelCrossRef(
         Index(value = ["deletedAt"]),
     ],
 )
+@Serializable
 data class AttachmentEntity(
     @PrimaryKey val id: String,
     val itemId: String,

@@ -7,10 +7,12 @@ import com.inventory.app.model.Item
 import com.inventory.app.model.ItemQuery
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
+import com.inventory.app.sync.SyncSource
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -73,10 +75,11 @@ class InventorySnapshotStoreTest {
         repo.createSession("Mac", "SECRET_TOKEN_HASH")
         db.syncMetaDao().put(SyncMetaEntity("backup.settings", "SECRET_FOLDER"))
         db.syncMetaDao().put(SyncMetaEntity("ai.settings", "SECRET_AI"))
+        db.syncMetaDao().put(SyncMetaEntity("sync.settings", "SECRET_MIRROR"))
 
         val raw = exported().readBytes().toString(Charsets.ISO_8859_1)
 
-        listOf("SECRET_TOKEN_HASH", "SECRET_FOLDER", "SECRET_AI").forEach { assertFalse(it, raw.contains(it)) }
+        listOf("SECRET_TOKEN_HASH", "SECRET_FOLDER", "SECRET_AI", "SECRET_MIRROR").forEach { assertFalse(it, raw.contains(it)) }
     }
 
     @Test fun `restore signs out sessions and keeps local settings`() = runTest {
@@ -100,6 +103,19 @@ class InventorySnapshotStoreTest {
 
         assertEquals("boom", failure.exceptionOrNull()?.message)
         assertEquals(setOf("drill", "extra"), repo.listItems().map { it.item.id }.toSet())
+    }
+
+    @Test fun `only a completed restore gives the inventory a new identity`() = runTest {
+        seed()
+        val source = SyncSource(db)
+        val before = source.state().inventoryId
+        val file = exported()
+        runCatching { store.replaceWith(file) { throw IOException("boom") } }
+        assertEquals(before, source.state().inventoryId)
+        store.replaceWith(file)
+        val after = source.state().inventoryId
+        assertNotEquals(before, after)
+        assertEquals(after, source.state().inventoryId)
     }
 
     @Test fun `garbage and newer schemas are rejected`() = runTest {

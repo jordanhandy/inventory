@@ -22,6 +22,9 @@ import java.util.UUID
 
 internal const val KEY_SYNC_VERSION = "current_sync_version"
 
+/** Changes with every restore, because restored rows carry old version numbers. */
+internal const val KEY_INVENTORY_ID = "sync.inventory_id"
+
 class RoomInventoryRepository(
     private val db: InventoryDatabase,
     private val clock: () -> Long = System::currentTimeMillis,

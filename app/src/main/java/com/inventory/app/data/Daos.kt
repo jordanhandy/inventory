@@ -350,6 +350,9 @@ interface SyncMetaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(meta: SyncMetaEntity)
+
+    @Query("DELETE FROM sync_meta WHERE `key` = :key")
+    suspend fun delete(key: String)
 }
 
 @Dao
