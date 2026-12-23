@@ -348,7 +348,7 @@ code, .mono {
   color: var(--text-muted);
 }
 
-input[type="text"],
+input[type="text"], input[type="password"],
 input[type="search"],
 input[type="number"],
 input[type="date"],

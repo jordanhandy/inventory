@@ -96,4 +96,11 @@ class BackupsViewModelTest {
         vm.backUpNow()
         assertTrue(await { it.last != null }.last!!.success)
     }
+
+    @Test fun `wrong passphrase asks again and says so in the dialog`() = runTest {
+        engine.failure = BackupException(BackupException.Reason.WRONG_PASSPHRASE, "Wrong passphrase")
+        vm.restore({ ByteArrayInputStream(byteArrayOf(1)) }, "typo")
+        val state = await { it.restore == RestoreState.WRONG_PASSPHRASE }
+        assertEquals(null, state.message)
+    }
 }

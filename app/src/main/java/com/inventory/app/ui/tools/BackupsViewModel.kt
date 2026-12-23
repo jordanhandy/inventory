@@ -26,7 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 
-enum class RestoreState { IDLE, RUNNING, NEEDS_PASSPHRASE, DONE }
+enum class RestoreState { IDLE, RUNNING, NEEDS_PASSPHRASE, WRONG_PASSPHRASE, DONE }
 
 data class BackupsUiState(
     val loaded: Boolean = false,
@@ -114,14 +114,13 @@ class BackupsViewModel(
                 throw e
             } catch (e: Exception) {
                 val reason = (e as? BackupException)?.reason
-                val askAgain = reason == BackupException.Reason.PASSPHRASE_REQUIRED || reason == BackupException.Reason.WRONG_PASSPHRASE
-                _uiState.update {
-                    it.copy(
-                        restore = if (askAgain) RestoreState.NEEDS_PASSPHRASE else RestoreState.IDLE,
-                        message = if (reason == BackupException.Reason.PASSPHRASE_REQUIRED) null
-                        else "${(e.message ?: "Restore failed").trimEnd('.')}. Your inventory was not changed.",
-                    )
+                val next = when (reason) {
+                    BackupException.Reason.PASSPHRASE_REQUIRED -> RestoreState.NEEDS_PASSPHRASE
+                    BackupException.Reason.WRONG_PASSPHRASE -> RestoreState.WRONG_PASSPHRASE
+                    else -> RestoreState.IDLE
                 }
+                val message = "${(e.message ?: "Restore failed").trimEnd('.')}. Your inventory was not changed."
+                _uiState.update { it.copy(restore = next, message = message.takeIf { next == RestoreState.IDLE }) }
             }
         }
     }

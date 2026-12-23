@@ -66,6 +66,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val snackbar = remember { SnackbarHostState() }
     var restoreUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var confirmRestore by rememberSaveable { mutableStateOf(false) }
     var askNewPassphrase by rememberSaveable { mutableStateOf(false) }
     val busy = state.backingUp || state.restore == RestoreState.RUNNING
 
@@ -84,7 +85,10 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             }
         }
     }
-    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { restoreUri = it }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        restoreUri = it
+        confirmRestore = it != null
+    }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun startRestore(passphrase: String?) {
@@ -161,19 +165,21 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             onDismiss = { askNewPassphrase = false },
         )
     }
-    if (restoreUri != null && state.restore == RestoreState.IDLE) {
+    if (confirmRestore) {
         AlertDialog(
-            onDismissRequest = { restoreUri = null },
+            onDismissRequest = { confirmRestore = false },
             title = { Text("Replace the whole inventory?") },
             text = { Text("Every item, location, label and attachment is replaced with this backup, and all paired browsers are signed out. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { startRestore(null) }) { Text("Restore and replace") } },
-            dismissButton = { TextButton(onClick = { restoreUri = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { confirmRestore = false; startRestore(null) }) { Text("Restore and replace") } },
+            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Cancel") } },
         )
     }
-    if (state.restore == RestoreState.NEEDS_PASSPHRASE) {
+    val wrongPassphrase = state.restore == RestoreState.WRONG_PASSPHRASE
+    if (state.restore == RestoreState.NEEDS_PASSPHRASE || wrongPassphrase) {
         PassphraseDialog(
             title = "Enter backup passphrase",
             text = "Use the passphrase that was set when this backup was made.",
+            error = if (wrongPassphrase) "Wrong passphrase, or the backup is damaged. Your inventory was not changed." else null,
             confirmTwice = false,
             onConfirm = ::startRestore,
             onDismiss = { restoreUri = null; viewModel.endRestore() },
@@ -206,7 +212,14 @@ private fun Toggle(label: String, checked: Boolean, enabled: Boolean = true, onC
 }
 
 @Composable
-private fun PassphraseDialog(title: String, text: String, confirmTwice: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+private fun PassphraseDialog(
+    title: String,
+    text: String,
+    confirmTwice: Boolean,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    error: String? = null,
+) {
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
     val options = KeyboardOptions(keyboardType = KeyboardType.Password)
@@ -216,6 +229,7 @@ private fun PassphraseDialog(title: String, text: String, confirmTwice: Boolean,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text)
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(first, { first = it }, label = { Text("Passphrase") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = options)
                 if (confirmTwice) {
