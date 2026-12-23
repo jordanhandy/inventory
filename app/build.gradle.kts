@@ -98,6 +98,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
@@ -106,4 +107,5 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.sqlite.jdbc)
+    testImplementation(libs.androidx.work.testing)
 }
