@@ -26,6 +26,7 @@ abstract class InventoryDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
     abstract fun serverTokenDao(): ServerTokenDao
     abstract fun syncMetaDao(): SyncMetaDao
+    abstract fun snapshotDao(): SnapshotDao
 
     companion object {
         const val SCHEMA_VERSION = 1

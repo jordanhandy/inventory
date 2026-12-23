@@ -351,3 +351,35 @@ interface SyncMetaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(meta: SyncMetaEntity)
 }
+
+@Dao
+interface SnapshotDao {
+    @Query("SELECT * FROM locations ORDER BY id LIMIT :limit OFFSET :offset")
+    suspend fun locations(limit: Int, offset: Int): List<LocationEntity>
+    @Query("SELECT * FROM labels ORDER BY id LIMIT :limit OFFSET :offset")
+    suspend fun labels(limit: Int, offset: Int): List<LabelEntity>
+    @Query("SELECT * FROM items ORDER BY id LIMIT :limit OFFSET :offset")
+    suspend fun items(limit: Int, offset: Int): List<ItemEntity>
+    @Query("SELECT * FROM item_labels ORDER BY itemId, labelId LIMIT :limit OFFSET :offset")
+    suspend fun itemLabels(limit: Int, offset: Int): List<ItemLabelCrossRef>
+    @Query("SELECT * FROM attachments ORDER BY id LIMIT :limit OFFSET :offset")
+    suspend fun attachments(limit: Int, offset: Int): List<AttachmentEntity>
+
+    @Insert suspend fun insertLocations(rows: List<LocationEntity>)
+    @Insert suspend fun insertLabels(rows: List<LabelEntity>)
+    @Insert suspend fun insertItems(rows: List<ItemEntity>)
+    @Insert suspend fun insertItemLabels(rows: List<ItemLabelCrossRef>)
+    @Insert suspend fun insertAttachments(rows: List<AttachmentEntity>)
+
+    @Query("DELETE FROM item_labels") suspend fun clearItemLabels()
+    @Query("DELETE FROM attachments") suspend fun clearAttachments()
+    @Query("DELETE FROM items") suspend fun clearItems()
+    @Query("DELETE FROM labels") suspend fun clearLabels()
+    // RESTRICT foreign keys fire even when deferred, so detach children before deleting.
+    @Query("UPDATE locations SET parentId = NULL") suspend fun detachLocations()
+    @Query("DELETE FROM locations") suspend fun clearLocations()
+    @Query("DELETE FROM server_tokens") suspend fun clearTokens()
+
+    @Query("SELECT DISTINCT sha256 FROM attachments WHERE deletedAt IS NULL")
+    suspend fun activeBlobHashes(): List<String>
+}
