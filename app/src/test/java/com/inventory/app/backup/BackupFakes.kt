@@ -15,6 +15,7 @@ class FakeBackupEngine : BackupEngine {
     var failure: Exception? = null
     var verifyFailure: Exception? = null
     var onVerify: suspend () -> Unit = {}
+    var damaged: ByteArray? = null
     var lastPassphrase: String? = null
     var restored: ByteArray? = null
     val manifest = BackupManifest(appVersion = "t", schemaVersion = 1, syncVersion = 1, createdAt = 1, encrypted = false, entries = emptyMap())
@@ -23,7 +24,10 @@ class FakeBackupEngine : BackupEngine {
         sink(manifest) { out -> out.write("backup".toByteArray()); failure?.let { throw it }; out.close() }
         return manifest
     }
-    override suspend fun verify(input: InputStream, passphrase: CharArray?) = manifest.also { onVerify(); input.readBytes(); verifyFailure?.let { throw it } }
+    override suspend fun verify(input: InputStream, passphrase: CharArray?) = manifest.also { onVerify()
+        val bytes = input.readBytes()
+        if (damaged?.contentEquals(bytes) == true) throw BackupException(BackupException.Reason.DAMAGED, "damaged")
+        verifyFailure?.let { throw it } }
     override suspend fun restore(input: InputStream, passphrase: CharArray?): BackupManifest {
         failure?.let { throw it }
         lastPassphrase = passphrase?.concatToString()

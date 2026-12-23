@@ -9,8 +9,11 @@ import com.inventory.app.media.LocalMediaBlobStore
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.Item
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -26,6 +29,9 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.LockSupport
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -150,5 +156,60 @@ class LocalBackupEngineTest {
             write(ByteArrayOutputStream())
         }
         assertTrue(File(temp.root, "staging").list().isNullOrEmpty())
+    }
+
+    @Test fun `a failed write leaves no finished archive behind`() = runTest {
+        for (pass in listOf(null, "secret")) {
+            val out = ByteArrayOutputStream()
+            val result = runCatching {
+                engine.export(pass?.toCharArray()) { _, write ->
+                    blobs.fileFor(photoHash).delete()
+                    write(out)
+                }
+            }
+            assertTrue(result.isFailure)
+            assertTrue(runCatching { engine.verify(ByteArrayInputStream(out.toByteArray()), pass?.toCharArray()) }.isFailure)
+            assertFalse("ZIP directory was written", String(out.toByteArray(), Charsets.ISO_8859_1).contains("PK\u0005\u0006"))
+            blobs.put(ByteArrayInputStream("photo".toByteArray()))
+        }
+    }
+
+    @Test fun `cancelling stops a large write promptly`() = runBlocking {
+        val hash = blobs.put(ByteArrayInputStream(ByteArray(64 * 1024 * 1024))).sha256
+        repo.upsertAttachment(repo.listAttachmentsForItem("drill").single().copy(id = "a2", sha256 = hash, isPrimary = false))
+        val written = AtomicLong()
+        val started = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.IO) {
+            engine.export(null) { _, write ->
+                write(object : OutputStream() {
+                    override fun write(b: Int) = Unit
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        if (written.addAndGet(len.toLong()) > 1024 * 1024) started.complete(Unit)
+                        LockSupport.parkNanos(20_000)
+                    }
+                })
+            }
+        }
+        started.await()
+        job.cancelAndJoin()
+        assertTrue("wrote ${written.get()}", written.get() < 32 * 1024 * 1024)
+    }
+
+    @Test fun `a bad database is rejected before any media is stored`() = runTest {
+        val bad = ByteArray(4096) { 7 }
+        val entry = File(temp.root, "bad").apply { writeBytes(bad) }.toBackupEntry()
+        val bytes = rewrite(export()) { n, b ->
+            when (n) {
+                "inventory.db" -> bad
+                "manifest.json" -> b.decodeToString().replace(
+                    Regex("\"inventory.db\":\\{[^}]*\\}"),
+                    "\"inventory.db\":{\"sha256\":\"${entry.sha256}\",\"sizeBytes\":${entry.sizeBytes}}",
+                ).toByteArray()
+                else -> b
+            }
+        }
+        blobs.fileFor(photoHash).delete()
+        assertEquals(BackupException.Reason.DAMAGED, reason(bytes))
+        assertFalse(blobs.fileFor(photoHash).exists())
     }
 }

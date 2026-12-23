@@ -98,4 +98,35 @@ class BackupRunnerTest {
         assertEquals(1, folder.files.size)
         assertTrue(store.lastResult()!!.success)
     }
+
+    @Test fun `a new backup is never pruned even when older files have later dates`() = runTest {
+        val tag = store.settings().installTag
+        listOf("20990101-000000", "20990102-000000").forEach { folder.files["inventory-auto-$tag-$it.zip"] = byteArrayOf(1) }
+        runner.run(automatic = true)
+        assertEquals(1, folder.files.keys.count { !it.contains("-2099") })
+        assertEquals(2, folder.files.size)
+    }
+
+    @Test fun `an unfinished copy from a killed run is removed but a good one stays`() = runTest {
+        val tag = store.settings().installTag
+        val name = "inventory-manual-$tag-20200101-000000.zip"
+        folder.files[name] = byteArrayOf(1)
+        folder.files["$name.partial"] = byteArrayOf(1)
+        engine.damaged = byteArrayOf(1)
+        runner.run(automatic = true)
+        assertEquals(1, folder.files.size)
+
+        folder.files[name] = byteArrayOf(2)
+        folder.files["$name.partial"] = byteArrayOf(2)
+        now += 60_000
+        runner.run(automatic = true)
+        assertTrue(name in folder.files)
+        assertFalse("$name.partial" in folder.files)
+    }
+
+    @Test fun `provider error text is not recorded`() = runTest {
+        engine.failure = java.io.IOException("content://SECRET/tree is gone")
+        assertTrue(runCatching { runner.run(automatic = true) }.isFailure)
+        assertFalse(store.lastResult()!!.error!!.contains("SECRET"))
+    }
 }

@@ -86,6 +86,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
         }
     }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        viewModel.endRestore()
         restoreUri = it
         confirmRestore = it != null
     }
@@ -175,7 +176,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
         )
     }
     val wrongPassphrase = state.restore == RestoreState.WRONG_PASSPHRASE
-    if (state.restore == RestoreState.NEEDS_PASSPHRASE || wrongPassphrase) {
+    if (restoreUri != null && (state.restore == RestoreState.NEEDS_PASSPHRASE || wrongPassphrase)) {
         PassphraseDialog(
             title = "Enter backup passphrase",
             text = "Use the passphrase that was set when this backup was made.",

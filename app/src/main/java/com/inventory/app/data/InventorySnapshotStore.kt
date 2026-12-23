@@ -32,7 +32,7 @@ class InventorySnapshotStore(private val context: Context, private val db: Inven
     }
 
     suspend fun replaceWith(staged: File, beforeCommit: suspend () -> Unit = {}) = withContext(Dispatchers.IO) {
-        check(staged)
+        validate(staged)
         val source = Room.databaseBuilder(context, InventoryDatabase::class.java, staged.absolutePath)
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
             .build()
@@ -65,7 +65,7 @@ class InventorySnapshotStore(private val context: Context, private val db: Inven
         }
     }
 
-    private fun check(staged: File) {
+    suspend fun validate(staged: File): Unit = withContext(Dispatchers.IO) {
         try {
             // Newer SQLite versions report FTS tables as broken when checked through a read-only connection.
             SQLiteDatabase.openDatabase(staged.path, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->

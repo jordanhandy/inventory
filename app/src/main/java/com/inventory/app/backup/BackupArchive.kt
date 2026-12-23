@@ -9,7 +9,6 @@ import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -50,19 +49,32 @@ private object DiscardingOutputStream : OutputStream() {
 private fun damaged(message: String, cause: Throwable? = null) =
     BackupException(BackupException.Reason.DAMAGED, message, cause)
 
-internal fun writeArchive(out: OutputStream, manifest: BackupManifest, fileFor: (String) -> File) {
-    ZipOutputStream(out).use { zip ->
-        zip.putNextEntry(ZipEntry(MANIFEST_NAME))
-        zip.write(archiveJson.encodeToString(manifest).toByteArray())
-        zip.closeEntry()
-        manifest.entries.keys.forEach { name ->
-            // Photos and videos are already compressed.
-            zip.setLevel(if (name == DATABASE_NAME) Deflater.DEFAULT_COMPRESSION else Deflater.NO_COMPRESSION)
-            zip.putNextEntry(ZipEntry(name))
-            fileFor(name).inputStream().use { it.copyTo(zip) }
-            zip.closeEntry()
-        }
+/** Copies in blocks and stops when the thread is interrupted, so cancelling a backup takes effect. */
+internal fun InputStream.copyInterruptibly(onBlock: (ByteArray, Int) -> Unit) {
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        if (Thread.interrupted()) throw InterruptedException()
+        val n = read(buffer)
+        if (n < 0) return
+        onBlock(buffer, n)
     }
+}
+
+/** Does not close [out]. After a failure the archive has no ZIP directory, so it cannot pass for a finished one. */
+internal fun writeArchive(out: OutputStream, manifest: BackupManifest, fileFor: (String) -> File) {
+    val zip = ZipOutputStream(out)
+    zip.putNextEntry(ZipEntry(MANIFEST_NAME))
+    zip.write(archiveJson.encodeToString(manifest).toByteArray())
+    zip.closeEntry()
+    manifest.entries.keys.forEach { name ->
+        // Photos and videos are already compressed.
+        zip.setLevel(if (name == DATABASE_NAME) Deflater.DEFAULT_COMPRESSION else Deflater.NO_COMPRESSION)
+        zip.putNextEntry(ZipEntry(name))
+        fileFor(name).inputStream().use { input -> input.copyInterruptibly { block, n -> zip.write(block, 0, n) } }
+        zip.closeEntry()
+    }
+    zip.finish()
+    zip.flush()
 }
 
 /**
@@ -129,17 +141,14 @@ private fun parseManifest(zip: ZipInputStream): BackupManifest {
 
 private fun checkEntry(zip: InputStream, expected: BackupEntry, target: File?) {
     val digest = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(64 * 1024)
     var size = 0L
     target?.parentFile?.mkdirs()
     (target?.outputStream() ?: DiscardingOutputStream).use { out ->
-        while (true) {
-            val n = zip.read(buffer)
-            if (n < 0) break
+        zip.copyInterruptibly { block, n ->
             size += n
             if (size > expected.sizeBytes) throw damaged("Backup file is larger than declared")
-            digest.update(buffer, 0, n)
-            out.write(buffer, 0, n)
+            digest.update(block, 0, n)
+            out.write(block, 0, n)
         }
     }
     if (size != expected.sizeBytes || digest.digest().toHex() != expected.sha256) throw damaged("Backup checksum does not match")
@@ -149,6 +158,12 @@ internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
 internal fun File.toBackupEntry(): BackupEntry {
     val digest = MessageDigest.getInstance("SHA-256")
-    val size = DigestInputStream(inputStream(), digest).use { it.copyTo(DiscardingOutputStream) }
+    var size = 0L
+    inputStream().use { input ->
+        input.copyInterruptibly { block, n ->
+            digest.update(block, 0, n)
+            size += n
+        }
+    }
     return BackupEntry(digest.digest().toHex(), size)
 }

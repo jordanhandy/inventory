@@ -54,10 +54,10 @@ class SafBackupDestination(private val resolver: ContentResolver, private val tr
 
     override fun rename(file: BackupFile, name: String): BackupFile? = try {
         DocumentsContract.renameDocument(resolver, uri(file), name)?.let { BackupFile(it.toString(), name) }
-    } catch (_: UnsupportedOperationException) {
-        null
-    } catch (_: IllegalStateException) {
-        null
+    } catch (e: SecurityException) {
+        throw e
+    } catch (_: Exception) {
+        null // Providers signal "cannot rename" in different ways. The caller falls back to copying.
     }
 
     override fun delete(file: BackupFile) {

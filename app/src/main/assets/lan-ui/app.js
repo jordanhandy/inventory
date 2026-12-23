@@ -1863,6 +1863,17 @@
 
   // ==================== BACKUPS ====================
 
+  function missingFilesText(count) {
+    return count ? ', but ' + count + ' media files were missing or damaged and are not in the backup' : '';
+  }
+
+  function checkExportPassphrase(event) {
+    showAlert($('backups-error'), '');
+    if ($('backup-export-pass').value === $('backup-export-pass-repeat').value) return;
+    event.preventDefault();
+    showAlert($('backups-error'), 'The passphrases do not match.');
+  }
+
   async function refreshBackups() {
     showAlert($('backups-error'), '');
     try {
@@ -1872,7 +1883,7 @@
         : 'Off.';
       const last = s.last;
       $('backup-last').textContent = !last ? 'No backup has run yet.'
-        : new Date(last.at).toLocaleString() + (last.success ? ': succeeded, ' + formatBytes(last.sizeBytes || 0) : ': failed. ' + (last.error || ''));
+        : new Date(last.at).toLocaleString() + (last.success ? ': succeeded, ' + formatBytes(last.sizeBytes || 0) + missingFilesText(last.missingFiles) : ': failed. ' + (last.error || ''));
     } catch (err) {
       showAlert($('backups-error'), err?.message || 'Failed to load backup status.');
     }
@@ -1892,9 +1903,9 @@
     btn.disabled = true;
     showAlert($('backups-error'), '');
     try {
-      await api.restoreBackup(file, $('backup-restore-pass').value);
+      const result = await api.restoreBackup(file, $('backup-restore-pass').value);
       $('backup-restore-form').reset();
-      showPairScreen('Backup restored. Pair again with a new PIN from the app.');
+      showPairScreen('Backup restored' + missingFilesText(result?.missingFiles) + '. Pair again with a new PIN from the app.');
     } catch (err) {
       if (err?.status === 401) return;
       showAlert($('backups-error'), err?.message || 'Restore failed. Nothing was changed.');
@@ -2205,6 +2216,7 @@
     $('import-view-items-btn').addEventListener('click', () => switchView('items'));
 
     // Backups
+    $('backup-export-form').addEventListener('submit', checkExportPassphrase);
     $('backup-restore-form').addEventListener('submit', restoreBackup);
     $('backup-export-frame').addEventListener('load', showExportError);
 

@@ -1,5 +1,6 @@
 package com.inventory.app.ui.tools
 
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.inventory.app.backup.BACKUP_PASSPHRASE
 import com.inventory.app.backup.BackupException
@@ -12,7 +13,10 @@ import com.inventory.app.backup.FakeSecretStore
 import com.inventory.app.data.InventoryDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -45,7 +49,12 @@ class BackupsViewModelTest {
         vm = BackupsViewModel(store, BackupRunner(engine, store, secrets, { FakeDestination() }), engine, secrets, scheduled::add)
     }
 
-    @After fun tearDown() { Dispatchers.resetMain(); db.close() }
+    @After fun tearDown() {
+        // Closing Room while the view model still uses it can deadlock.
+        runBlocking { vm.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        Dispatchers.resetMain()
+        db.close()
+    }
 
     private suspend fun await(match: (BackupsUiState) -> Boolean) = withContext(Dispatchers.Default) {
         withTimeout(5_000) { vm.uiState.first(match) }

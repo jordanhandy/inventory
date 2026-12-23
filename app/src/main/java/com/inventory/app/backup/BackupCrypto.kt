@@ -14,7 +14,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 class BackupException(val reason: Reason, message: String, cause: Throwable? = null) : IOException(message, cause) {
-    enum class Reason { PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, DAMAGED, UNSUPPORTED_VERSION, NOT_A_BACKUP, BUSY, LOW_STORAGE }
+    enum class Reason { PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, DAMAGED, UNSUPPORTED_VERSION, NOT_A_BACKUP, BUSY, LOW_STORAGE, NOT_CONFIGURED }
 }
 
 internal const val CHUNK_BYTES = 1024 * 1024
@@ -91,11 +91,15 @@ class EncryptingOutputStream(
 
     override fun flush() = out.flush()
 
-    override fun close() {
+    /** Writes the final chunk. Skipping this leaves a file that readers reject as incomplete. */
+    fun finish() {
         if (closed) return
         closed = true
-        out.use { emit(final = true) }
+        emit(final = true)
+        out.flush()
     }
+
+    override fun close() = out.use { finish() }
 }
 
 fun openBackupStream(input: InputStream, passphrase: CharArray?): InputStream {

@@ -10,17 +10,16 @@ import com.inventory.app.model.ThumbnailGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
-import kotlin.coroutines.coroutineContext
 
 interface BackupEngine {
     /** Calls [sink] once the manifest is final. The sink opens the output and calls `write` exactly once. */
@@ -48,12 +47,11 @@ class LocalBackupEngine(
     ): BackupManifest = exclusive { staging ->
         val snapshot = File(staging, DATABASE_NAME)
         snapshots.exportTo(snapshot)
-        val entries = linkedMapOf(DATABASE_NAME to snapshot.toBackupEntry())
+        val entries = linkedMapOf(DATABASE_NAME to runInterruptible { snapshot.toBackupEntry() })
         val missing = mutableListOf<String>()
         for (hash in snapshots.activeBlobHashes()) {
-            coroutineContext.ensureActive()
             val file = blobStore.fileFor(hash)
-            val entry = if (file.isFile) file.toBackupEntry() else null
+            val entry = if (file.isFile) runInterruptible { file.toBackupEntry() } else null
             if (entry?.sha256 == hash) entries[mediaEntryName(hash)] = entry else missing += hash
         }
         val manifest = BackupManifest(
@@ -67,10 +65,13 @@ class LocalBackupEngine(
         )
         sink(manifest) { raw ->
             runInterruptible(Dispatchers.IO) {
-                val out = if (passphrase != null) EncryptingOutputStream(raw, passphrase, kdfIterations) else raw
-                writeArchive(out, manifest) { name ->
+                val buffered = BufferedOutputStream(raw, 64 * 1024)
+                val encrypted = passphrase?.let { EncryptingOutputStream(buffered, it, kdfIterations) }
+                writeArchive(encrypted ?: buffered, manifest) { name ->
                     if (name == DATABASE_NAME) snapshot else blobStore.fileFor(name.substringAfterLast('/'))
                 }
+                encrypted?.finish()
+                buffered.flush()
             }
         }
         manifest
@@ -83,13 +84,15 @@ class LocalBackupEngine(
         val manifest = runInterruptible(Dispatchers.IO) {
             readArchive(input, passphrase, onManifest = ::requireSpace) { name -> File(staging, name) }
         }
-        for (name in manifest.entries.keys - DATABASE_NAME) {
-            val file = File(staging, name)
-            file.inputStream().use { blobStore.put(it, file.length()) }
-            file.delete()
-        }
+        val database = File(staging, DATABASE_NAME)
         try {
-            snapshots.replaceWith(File(staging, DATABASE_NAME))
+            snapshots.validate(database)
+            for (name in manifest.entries.keys - DATABASE_NAME) {
+                val file = File(staging, name)
+                file.inputStream().use { blobStore.put(it, file.length()) }
+                file.delete()
+            }
+            snapshots.replaceWith(database)
         } catch (e: InvalidSnapshotException) {
             throw BackupException(BackupException.Reason.DAMAGED, e.message ?: "Backup database is damaged", e)
         }

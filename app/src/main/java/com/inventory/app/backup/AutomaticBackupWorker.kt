@@ -96,7 +96,7 @@ class AutomaticBackupWorker(
             if (shouldRetry(e, runAttemptCount)) {
                 Result.retry()
             } else {
-                notifyFailure(if (e is SecurityException) "Choose the backup folder again" else e.message ?: "Backup failed")
+                notifyFailure(backupErrorMessage(e))
                 Result.failure()
             }
         }

@@ -14,6 +14,7 @@ import com.inventory.app.backup.BackupRunner
 import com.inventory.app.backup.BackupSettings
 import com.inventory.app.backup.BackupSettingsStore
 import com.inventory.app.backup.SecretStore
+import com.inventory.app.backup.backupErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,7 +96,7 @@ class BackupsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(message = e.message ?: "Backup failed") }
+                _uiState.update { it.copy(message = backupErrorMessage(e)) }
             } finally {
                 _uiState.update { it.copy(backingUp = false) }
             }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneOffset
@@ -14,9 +15,19 @@ import java.time.format.DateTimeFormatter
 
 private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
 
-internal fun backupsToPrune(names: List<String>, installTag: String, keep: Int): List<String> {
+/** Provider messages can contain folder paths, so only messages written by this app are shown. */
+internal fun backupErrorMessage(error: Exception): String = when (error) {
+    is BackupException -> error.message ?: "Backup failed"
+    is CancellationException -> "Backup was stopped before it finished"
+    is SecurityException -> "Access to the backup folder was lost. Choose the folder again."
+    is IOException -> "Could not write the backup. Check that the folder still exists and has free space."
+    else -> "Backup failed"
+}
+
+/** [current] is the backup just written. It is kept even if a wrong clock made older files look newer. */
+internal fun backupsToPrune(names: List<String>, installTag: String, keep: Int, current: String): List<String> {
     val own = Regex("^inventory-auto-${Regex.escape(installTag)}-\\d{8}-\\d{6}\\.(zip|invbackup)$")
-    return names.filter(own::matches).sortedByDescending { it.substringBeforeLast('.') }.drop(keep)
+    return names.filter { own.matches(it) && it != current }.sortedByDescending { it.substringBeforeLast('.') }.drop(keep - 1)
 }
 
 class BackupRunner(
@@ -34,12 +45,9 @@ class BackupRunner(
         try {
             backUp(automatic).also { store.record(it) }
         } catch (e: Exception) {
-            val message = when (e) {
-                is CancellationException -> "Backup was stopped before it finished"
-                is SecurityException -> "Access to the backup folder was lost. Choose the folder again."
-                else -> e.message ?: "Backup failed"
+            withContext(NonCancellable) {
+                store.record(BackupLastResult(clock(), success = false, error = backupErrorMessage(e)))
             }
-            withContext(NonCancellable) { store.record(BackupLastResult(clock(), success = false, error = message)) }
             throw e
         } finally {
             mutex.unlock()
@@ -48,9 +56,9 @@ class BackupRunner(
 
     private suspend fun backUp(automatic: Boolean): BackupLastResult {
         val settings = store.settings()
-        val folder = openFolder(settings.folderUri ?: throw IllegalStateException("Choose a backup folder first"))
+        val folder = openFolder(settings.folderUri ?: throw notConfigured("Choose a backup folder first"))
         val passphrase = if (settings.encrypt) {
-            secrets.get(BACKUP_PASSPHRASE)?.toCharArray() ?: throw IllegalStateException("Enter the backup passphrase again")
+            secrets.get(BACKUP_PASSPHRASE)?.toCharArray() ?: throw notConfigured("Enter the backup passphrase again")
         } else {
             null
         }
@@ -61,9 +69,7 @@ class BackupRunner(
         try {
             var size = 0L
             val manifest = engine.export(passphrase) { _, write ->
-                // The run lock is held here, so no other run can own these partial files.
-                val stale = Regex("^inventory-(auto|manual)-${settings.installTag}-.*\\.partial$")
-                folder.list().filter { stale.matches(it.name) }.forEach { quietly { folder.delete(it) } }
+                removeLeftovers(folder, settings.installTag, passphrase)
                 val partial = folder.create("$name.partial").also { working = it }
                 val out = CountingOutputStream(folder.output(partial))
                 out.use { write(it) }
@@ -88,7 +94,7 @@ class BackupRunner(
                 // The new backup is safe already, so a pruning problem is not a backup failure.
                 quietly {
                     val files = folder.list()
-                    val doomed = backupsToPrune(files.map { it.name }, settings.installTag, settings.retentionCount).toSet()
+                    val doomed = backupsToPrune(files.map { it.name }, settings.installTag, settings.retentionCount, name).toSet()
                     files.filter { it.name in doomed }.forEach { file -> quietly { folder.delete(file) } }
                 }
             }
@@ -98,9 +104,34 @@ class BackupRunner(
         }
     }
 
+    /** Cleans up after a killed run. The run lock is held, so no other run can own these files. */
+    private suspend fun removeLeftovers(folder: BackupDestination, installTag: String, passphrase: CharArray?) {
+        val files = folder.list()
+        val stale = Regex("^inventory-(auto|manual)-$installTag-.*\\.partial$")
+        for (partial in files.filter { stale.matches(it.name) }) {
+            // Both names exist when a copy was cut short, so the copy may be incomplete.
+            val copy = files.find { it.name == partial.name.removeSuffix(".partial") }
+            quietly {
+                if (copy != null && isDamaged(folder, copy, passphrase)) folder.delete(copy)
+                folder.delete(partial)
+            }
+        }
+    }
+
+    private suspend fun isDamaged(folder: BackupDestination, file: BackupFile, passphrase: CharArray?): Boolean = try {
+        folder.input(file).use { engine.verify(it, passphrase) }
+        false
+    } catch (e: BackupException) {
+        e.reason == BackupException.Reason.DAMAGED || e.reason == BackupException.Reason.NOT_A_BACKUP
+    }
+
+    private fun notConfigured(message: String) = BackupException(BackupException.Reason.NOT_CONFIGURED, message)
+
     private inline fun quietly(block: () -> Unit) {
         try {
             block()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w("BackupRunner", "Backup folder cleanup failed: ${e.javaClass.simpleName}")
         }
