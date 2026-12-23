@@ -41,6 +41,12 @@ data class BackupManifest(
 
 internal fun mediaEntryName(sha256: String) = "media/${sha256.take(2)}/$sha256"
 
+/** OutputStream.nullOutputStream() needs API 33. */
+private object DiscardingOutputStream : OutputStream() {
+    override fun write(b: Int) = Unit
+    override fun write(b: ByteArray, off: Int, len: Int) = Unit
+}
+
 private fun damaged(message: String, cause: Throwable? = null) =
     BackupException(BackupException.Reason.DAMAGED, message, cause)
 
@@ -126,7 +132,7 @@ private fun checkEntry(zip: InputStream, expected: BackupEntry, target: File?) {
     val buffer = ByteArray(64 * 1024)
     var size = 0L
     target?.parentFile?.mkdirs()
-    (target?.outputStream() ?: OutputStream.nullOutputStream()).use { out ->
+    (target?.outputStream() ?: DiscardingOutputStream).use { out ->
         while (true) {
             val n = zip.read(buffer)
             if (n < 0) break
@@ -143,6 +149,6 @@ internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
 internal fun File.toBackupEntry(): BackupEntry {
     val digest = MessageDigest.getInstance("SHA-256")
-    val size = DigestInputStream(inputStream(), digest).use { it.copyTo(OutputStream.nullOutputStream()) }
+    val size = DigestInputStream(inputStream(), digest).use { it.copyTo(DiscardingOutputStream) }
     return BackupEntry(digest.digest().toHex(), size)
 }
