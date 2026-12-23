@@ -548,6 +548,138 @@ class HomeboxImportCoordinatorTest {
         assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
     }
 
+    /** The layout Homebox writes since version 0.26: one JSON file per table, blobs named after the attachment id. */
+    private fun homeboxExport(schemaVersion: Int = 1) = linkedMapOf(
+        "entity_types.json" to """[{"id":"t-loc","name":"Location","is_location":true},{"id":"t-item","name":"Item","is_location":false}]""",
+        "tags.json" to """[{"id":"tag-1","name":"Tools","description":null,"color":"#ff5722"}]""",
+        "entities.json" to """[
+            {"id":"e-bit","name":"Drill Bit","entity_type_entities":"t-item","entity_children":"e-drill","entity_location_entities":null,"asset_id":0,"quantity":2.5,"purchase_price":0,"purchase_date":"0001-01-01T00:00:00Z","archived":false},
+            {"id":"e-saw","name":"Saw","entity_type_entities":"t-item","entity_children":"e-drill","entity_location_entities":"e-home","asset_id":0,"quantity":1,"archived":true},
+            {"id":"e-garage","name":"Garage","entity_type_entities":"t-loc","entity_children":"e-home"},
+            {"id":"e-home","name":"Home","description":"House","entity_type_entities":"t-loc","entity_children":null},
+            {"id":"e-drill","name":"Hammer Drill","description":null,"entity_type_entities":"t-item","entity_children":"e-garage","asset_id":1042,"quantity":1,"manufacturer":"Makita","purchase_price":199.95,"purchase_date":"2024-01-10T00:00:00Z","warranty_expires":null,"archived":false}
+        ]""",
+        "entity_fields.json" to """[{"id":"f-1","name":"voltage","type":"text","text_value":"18V","boolean_value":false,"time_value":"0001-01-01T00:00:00Z","entity_fields":"e-drill"}]""",
+        "maintenance_entries.json" to """[{"id":"m-1","name":"Oil","entity_id":"e-drill"}]""",
+        "attachments.json" to """[
+            {"id":"a-1","type":"photo","primary":true,"title":"drill.jpg","path":"group/documents/0badcafe","mime_type":"image/jpeg","attachment_thumbnail":"a-2","entity_attachments":"e-drill"},
+            {"id":"a-2","type":"thumbnail","primary":false,"title":"thumb","path":"group/documents/feedface","mime_type":"image/webp","entity_attachments":null}
+        ]""",
+        "tag_entities.json" to """[{"tag_id":"tag-1","entity_id":"e-drill"}]""",
+        "notifiers.json" to "[]",
+        "attachments/a-1" to "photo",
+        "attachments/a-2" to "thumb",
+        "manifest.json" to """{"schemaVersion":$schemaVersion,"counts":{}}""",
+    ).mapValues { it.value.toByteArray() }
+
+    @Test
+    fun `Homebox JSON export imports locations, tags, items, fields and attachments`() = runTest {
+        val preview = coordinator.previewZip(ByteArrayInputStream(buildZip(homeboxExport())))
+        assertEquals(ImportFormat.HOMEBOX_EXPORT, preview.format)
+        assertEquals(2, preview.locationsToCreate)
+        assertEquals(1, preview.labelsToCreate)
+        assertEquals(3, preview.itemsToCreate)
+        assertEquals(1, preview.attachmentsToImport)
+        assertEquals(listOf("entities.quantity", "maintenance_entries"), preview.warnings.map { it.field }.sortedBy { it })
+
+        val report = coordinator.commit(preview.importToken, ConflictMode.SKIP)
+        assertEquals(ImportFormat.HOMEBOX_EXPORT, report.format)
+        assertEquals(1, report.attachmentsImported)
+
+        val home = repository.listLocations().single { it.name == "Home" }
+        val garage = repository.listLocations().single { it.name == "Garage" }
+        assertEquals(home.id, garage.parentId)
+        val drill = repository.getItemDetail(repository.findItemByHomeboxId("e-drill")!!.id)!!
+        assertEquals(garage.id, drill.location?.id)
+        assertEquals("001-042", drill.item.assetId)
+        assertEquals(19995L, drill.item.purchasePriceCents)
+        assertEquals("2024-01-10", drill.item.purchaseDate)
+        assertEquals(mapOf("voltage" to "18V"), drill.item.customFields)
+        assertEquals(listOf("Tools"), drill.labels.map { it.name })
+        assertEquals("drill.jpg", drill.attachments.single().originalFilename)
+        assertTrue(drill.attachments.single().isPrimary)
+        // An item inside another item is where that item is, unless it has a place of its own.
+        val bit = repository.getItemDetail(repository.findItemByHomeboxId("e-bit")!!.id)!!
+        assertEquals(garage.id, bit.location?.id)
+        assertEquals(null, bit.item.assetId)
+        assertEquals(null, bit.item.purchaseDate)
+        assertEquals(3, bit.item.quantity)
+        val saw = repository.getItemDetail(repository.findItemByHomeboxId("e-saw")!!.id)!!
+        assertEquals(home.id, saw.location?.id)
+        assertTrue(saw.item.archived)
+
+        val again = coordinator.previewZip(ByteArrayInputStream(buildZip(homeboxExport())))
+        assertEquals(0, again.itemsToCreate)
+        assertEquals(3, again.itemsExisting)
+    }
+
+    @Test
+    fun `Homebox JSON export with a newer layout or broken JSON is refused with a reason`() = runTest {
+        val newer = runCatching { coordinator.previewZip(ByteArrayInputStream(buildZip(homeboxExport(schemaVersion = 2)))) }
+        assertTrue(newer.exceptionOrNull().toString(), newer.exceptionOrNull()!!.message!!.contains("newer Homebox"))
+        val broken = homeboxExport() + ("entities.json" to "[{".toByteArray())
+        val failure = runCatching { coordinator.previewZip(ByteArrayInputStream(buildZip(broken))) }.exceptionOrNull()
+        assertTrue(failure.toString(), failure is IllegalArgumentException && failure.message!!.contains("entities.json"))
+        assertTrue(stagingDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `an incomplete ZIP is refused with a reason`() = runTest {
+        val zip = buildZip(mapOf("homebox.db" to kotlin.random.Random(1).nextBytes(100_000)))
+        val failure = runCatching { coordinator.previewZip(ByteArrayInputStream(zip.copyOf(50_000))) }.exceptionOrNull()
+        assertTrue(failure.toString(), failure is IllegalArgumentException && failure.message!!.contains("damaged or incomplete"))
+    }
+
+    private fun readSql(vararg statements: String): HomeboxBackupData {
+        val dbFile = tempFolder.newFile()
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt -> statements.forEach { stmt.execute(it) } }
+        }
+        return JdbcSqliteQueryRunner(dbFile).use { HomeboxSqliteReader().read(it) }
+    }
+
+    @Test
+    fun `SQLite database of a current Homebox version is read`() {
+        val data = readSql(
+            "CREATE TABLE entity_types (id TEXT, is_location BOOLEAN)",
+            "INSERT INTO entity_types VALUES ('t-loc', 1), ('t-item', 0)",
+            "CREATE TABLE entities (id TEXT, name TEXT, entity_type_entities TEXT, entity_children TEXT, purchase_date DATETIME)",
+            "INSERT INTO entities VALUES ('e-home', 'Home', 't-loc', NULL, NULL), ('e-1', 'Drill', 't-item', 'e-home', '2024-01-10 00:00:00+00:00')",
+            "CREATE TABLE tags (id TEXT, name TEXT)",
+            "INSERT INTO tags VALUES ('tag-1', 'Tools')",
+            "CREATE TABLE tag_entities (tag_id TEXT, entity_id TEXT)",
+            "INSERT INTO tag_entities VALUES ('tag-1', 'e-1')",
+        )
+        assertEquals(listOf("Home"), data.locations.map { it.name })
+        val drill = data.items.single()
+        assertEquals("e-home", drill.locationHomeboxId)
+        assertEquals("2024-01-10", drill.purchaseDate)
+        assertEquals(listOf("tag-1"), drill.labelHomeboxIds)
+    }
+
+    @Test
+    fun `SQLite database of an older Homebox version keeps locations, labels, fields and attachments`() {
+        val data = readSql(
+            "CREATE TABLE locations (id TEXT, name TEXT, location_children TEXT)",
+            "INSERT INTO locations VALUES ('l-1', 'Home', NULL), ('l-2', 'Garage', 'l-1')",
+            "CREATE TABLE labels (id TEXT, name TEXT)",
+            "INSERT INTO labels VALUES ('lbl-1', 'Tools')",
+            "CREATE TABLE items (id TEXT, name TEXT, location_items TEXT, item_children TEXT)",
+            "INSERT INTO items VALUES ('i-1', 'Drill', 'l-2', NULL), ('i-2', 'Bit', NULL, 'i-1')",
+            "CREATE TABLE label_items (label_id TEXT, item_id TEXT)",
+            "INSERT INTO label_items VALUES ('lbl-1', 'i-1')",
+            "CREATE TABLE item_fields (name TEXT, type TEXT, text_value TEXT, item_fields TEXT)",
+            "INSERT INTO item_fields VALUES ('voltage', 'text', '18V', 'i-1')",
+            "CREATE TABLE attachments (id TEXT, path TEXT, item_attachments TEXT)",
+            "INSERT INTO attachments VALUES ('a-1', 'group/documents/x', 'i-1')",
+        )
+        assertEquals("l-1", data.locations.single { it.name == "Garage" }.parentHomeboxId)
+        assertEquals(listOf("l-2", "l-2"), data.items.map { it.locationHomeboxId })
+        assertEquals(listOf("lbl-1"), data.items.first().labelHomeboxIds)
+        assertEquals(mapOf("voltage" to "18V"), data.items.first().customFields)
+        assertEquals("i-1", data.attachments.single().itemHomeboxId)
+    }
+
     private fun createSampleHomeboxDb(dbFile: File) {
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
             conn.createStatement().use { stmt ->

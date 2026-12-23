@@ -1,5 +1,6 @@
 package com.inventory.app.server
 
+import com.inventory.app.backup.copyInterruptibly
 import com.inventory.app.ai.AiException
 import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.backup.BackupException
@@ -57,6 +58,8 @@ import io.ktor.server.routing.routing
 import io.ktor.util.AttributeKey
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -69,6 +72,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import java.io.BufferedInputStream
+import java.io.FilterInputStream
 import java.io.File
 import java.util.UUID
 
@@ -794,28 +798,38 @@ fun Application.inventoryServerModule(
                     var filename = ""
                     var contentTypeHeader: String? = null
                     var preview: com.inventory.app.model.ImportPreview? = null
+                    var failure: Exception? = null
 
                     val multipart = call.receiveMultipart(formFieldLimit = MULTIPART_PART_LIMIT)
                     multipart.forEachPart { part ->
                         try {
-                            if (part is PartData.FileItem && preview == null) {
+                            if (part is PartData.FileItem && preview == null && failure == null) {
                                 filename = part.originalFileName.orEmpty()
                                 contentTypeHeader = part.contentType?.toString()
-                                preview = part.provider().toInputStream().use { raw ->
-                                    val buffered = BufferedInputStream(raw)
+                                val upload = part.provider().toInputStream()
+                                // The importer closes what it reads, and closing the upload early breaks off the request.
+                                val buffered = BufferedInputStream(object : FilterInputStream(upload) { override fun close() = Unit })
+                                try {
                                     val isZip = detectZipUpload(buffered, filename, contentTypeHeader)
-                                    if (isZip) {
+                                    preview = if (isZip) {
                                         importCoordinator.previewZip(buffered)
                                     } else {
                                         importCoordinator.previewCsv(buffered)
                                     }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    failure = e
                                 }
+                                // Stopping mid-upload makes Ktor replace the real error with its own, so read to the end.
+                                runInterruptible(Dispatchers.IO) { upload.copyInterruptibly { _, _ -> } }
                             }
                         } finally {
                             part.dispose()
                         }
                     }
 
+                    failure?.let { throw it }
                     val result = preview
                         ?: throw IllegalArgumentException("Multipart file part is required")
                     call.respond(result.toDto())

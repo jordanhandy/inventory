@@ -7,6 +7,8 @@ import java.io.Closeable
 import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
+import kotlin.math.ceil
 
 interface SqliteQueryRunner : Closeable {
     fun query(sql: String, args: List<String> = emptyList()): List<Map<String, Any?>>
@@ -99,39 +101,72 @@ data class HomeboxBackupData(
     val warnings: List<ImportRowWarning> = emptyList(),
 )
 
+/** Rows of a Homebox table by name, or null if the table does not exist. Column names are lower case. */
+internal typealias HomeboxTables = (table: String) -> List<Map<String, Any?>>?
+
+/**
+ * Reads the three layouts Homebox has used: `items` and `locations` with `labels`, the same with `tags`, and one
+ * `entities` table for both since version 0.26. A current database and Homebox's own export share the last one.
+ */
 class HomeboxSqliteReader {
     fun read(runner: SqliteQueryRunner): HomeboxBackupData {
-        val warnings = mutableListOf<ImportRowWarning>()
         val tables = runner.query("SELECT name FROM sqlite_master WHERE type = 'table'")
             .mapNotNull { it.stringOrNull("name") }
             .associateBy { it.lowercase() }
+        return read { name -> tables[name]?.let { runner.query("SELECT * FROM ${quoteIdentifier(it)}") } }
+    }
 
-        val locations = readLocations(runner, tables["locations"], warnings)
-        val labels = readLabels(runner, tables["labels"], warnings)
-        val labelIdsByItem = readItemLabels(runner, tables["items_labels"])
-        val customFieldsByItem = readItemFields(runner, tables["item_fields"])
-        val items = readItems(runner, tables["items"], labelIdsByItem, customFieldsByItem, warnings)
-        val attachments = readAttachments(runner, tables["attachments"], warnings)
+    internal fun read(tables: HomeboxTables): HomeboxBackupData {
+        val warnings = mutableListOf<ImportRowWarning>()
+        fun rows(vararg names: String) = names.firstNotNullOfOrNull(tables).orEmpty()
 
-        return HomeboxBackupData(
-            locations = locations,
-            labels = labels,
-            items = items,
-            attachments = attachments,
-            warnings = warnings,
-        )
+        val entities = tables("entities")
+        val locationRows: List<Map<String, Any?>>
+        val itemRows: List<Map<String, Any?>>
+        if (entities == null) {
+            locationRows = rows("locations")
+            itemRows = rows("items")
+        } else {
+            val locationTypes = rows("entity_types").filter { it.booleanOrDefault("is_location", false) }.map { it.text("id") }.toSet()
+            val (places, things) = entities.partition { it.text("entity_type_entities") in locationTypes }
+            locationRows = places
+            itemRows = things
+        }
+
+        val labelIdsByItem = readItemLabels(rows("tag_entities", "tag_items", "label_items", "items_labels"))
+        val customFieldsByItem = readItemFields(rows("entity_fields", "item_fields"))
+        val locations = readLocations(locationRows, warnings)
+        val labels = readLabels(rows("tags", "labels"), warnings)
+        val items = readItems(itemRows, locationOf(itemRows, locationRows), labelIdsByItem, customFieldsByItem, warnings)
+        val attachments = readAttachments(rows("attachments"), warnings)
+        val maintenance = rows("maintenance_entries").size
+        if (maintenance > 0) {
+            warnings.add(ImportRowWarning(0, "maintenance_entries", "$maintenance maintenance entries are not imported: this app has no maintenance log"))
+        }
+        return HomeboxBackupData(locations, labels, items, attachments, warnings)
+    }
+
+    /** An item can be inside another item. Then it is where that item is, unless it names a location itself. */
+    private fun locationOf(items: List<Map<String, Any?>>, locations: List<Map<String, Any?>>): (Map<String, Any?>) -> String? {
+        val itemById = items.associateBy { it.text("id") }
+        val locationIds = locations.map { it.text("id") }.toSet()
+        return { item ->
+            val visited = HashSet<String>()
+            var current: Map<String, Any?>? = item
+            var found: String? = null
+            while (current != null && found == null && visited.add(current.text("id"))) {
+                val parent = current.text(*ITEM_PARENT)
+                found = current.text(*ITEM_LOCATION).ifEmpty { parent.takeIf { it in locationIds } }
+                current = itemById[parent]
+            }
+            found
+        }
     }
 
     private fun readLocations(
-        runner: SqliteQueryRunner,
-        tableName: String?,
+        rows: List<Map<String, Any?>>,
         warnings: MutableList<ImportRowWarning>,
     ): List<HomeboxBackupLocation> {
-        val rows = queryExistingColumns(
-            runner = runner,
-            tableName = tableName,
-            wantedColumns = listOf("id", "name", "description", "parent_id"),
-        )
         val result = mutableListOf<HomeboxBackupLocation>()
         rows.forEachIndexed { idx, row ->
             val id = row.stringOrNull("id")?.trim().orEmpty()
@@ -149,7 +184,7 @@ class HomeboxSqliteReader {
             result.add(
                 HomeboxBackupLocation(
                     homeboxId = id,
-                    parentHomeboxId = row.stringOrNull("parent_id")?.trim()?.takeIf { it.isNotEmpty() },
+                    parentHomeboxId = row.text("parent_id", "location_children", "entity_children").ifEmpty { null },
                     name = name,
                     description = row.stringOrNull("description")?.trim().orEmpty(),
                 ),
@@ -159,15 +194,9 @@ class HomeboxSqliteReader {
     }
 
     private fun readLabels(
-        runner: SqliteQueryRunner,
-        tableName: String?,
+        rows: List<Map<String, Any?>>,
         warnings: MutableList<ImportRowWarning>,
     ): List<HomeboxBackupLabel> {
-        val rows = queryExistingColumns(
-            runner = runner,
-            tableName = tableName,
-            wantedColumns = listOf("id", "name", "description", "color"),
-        )
         val result = mutableListOf<HomeboxBackupLabel>()
         rows.forEachIndexed { idx, row ->
             val id = row.stringOrNull("id")?.trim().orEmpty()
@@ -195,18 +224,12 @@ class HomeboxSqliteReader {
     }
 
     private fun readItemLabels(
-        runner: SqliteQueryRunner,
-        tableName: String?,
+        rows: List<Map<String, Any?>>,
     ): Map<String, List<String>> {
-        val rows = queryExistingColumns(
-            runner = runner,
-            tableName = tableName,
-            wantedColumns = listOf("item_id", "label_id"),
-        )
         val grouped = LinkedHashMap<String, MutableList<String>>()
         for (row in rows) {
-            val itemId = row.stringOrNull("item_id")?.trim().orEmpty()
-            val labelId = row.stringOrNull("label_id")?.trim().orEmpty()
+            val itemId = row.text("item_id", "entity_id")
+            val labelId = row.text("label_id", "tag_id")
             if (itemId.isEmpty() || labelId.isEmpty()) continue
             val list = grouped.getOrPut(itemId) { mutableListOf() }
             if (labelId !in list) {
@@ -217,17 +240,11 @@ class HomeboxSqliteReader {
     }
 
     private fun readItemFields(
-        runner: SqliteQueryRunner,
-        tableName: String?,
+        rows: List<Map<String, Any?>>,
     ): Map<String, Map<String, String>> {
-        val rows = queryExistingColumns(
-            runner = runner,
-            tableName = tableName,
-            wantedColumns = listOf("item_id", "name", "type", "text_value", "number_value", "boolean_value", "time_value", "value"),
-        )
         val grouped = LinkedHashMap<String, LinkedHashMap<String, String>>()
         for (row in rows) {
-            val itemId = row.stringOrNull("item_id")?.trim().orEmpty()
+            val itemId = row.text("item_id", "item_fields", "entity_fields")
             val fieldName = row.stringOrNull("name")?.trim().orEmpty()
             if (itemId.isEmpty() || fieldName.isEmpty()) continue
             val value = extractFieldValue(row) ?: continue
@@ -237,33 +254,12 @@ class HomeboxSqliteReader {
     }
 
     private fun readItems(
-        runner: SqliteQueryRunner,
-        tableName: String?,
+        rows: List<Map<String, Any?>>,
+        locationOf: (Map<String, Any?>) -> String?,
         labelIdsByItem: Map<String, List<String>>,
         customFieldsByItem: Map<String, Map<String, String>>,
         warnings: MutableList<ImportRowWarning>,
     ): List<HomeboxBackupItem> {
-        val rows = queryExistingColumns(
-            runner = runner,
-            tableName = tableName,
-            wantedColumns = listOf(
-                "id",
-                "name",
-                "description",
-                "location_id",
-                "asset_id",
-                "quantity",
-                "manufacturer",
-                "model_number",
-                "serial_number",
-                "purchase_price",
-                "purchase_from",
-                "purchase_time",
-                "warranty_expires",
-                "notes",
-                "archived",
-            ),
-        )
         val result = mutableListOf<HomeboxBackupItem>()
         rows.forEachIndexed { idx, row ->
             val id = row.stringOrNull("id")?.trim().orEmpty()
@@ -291,13 +287,16 @@ class HomeboxSqliteReader {
                 }
                 1
             } else {
-                rawQuantity
+                (row["quantity"] as? Double)?.takeIf { it % 1.0 != 0.0 }?.let { exact ->
+                    warnings.add(ImportRowWarning(idx + 1, "entities.quantity", "Quantity $exact of '$name' was rounded up"))
+                    ceil(exact).toInt()
+                } ?: rawQuantity
             }
             result.add(
                 HomeboxBackupItem(
                     homeboxId = id,
-                    locationHomeboxId = row.stringOrNull("location_id")?.trim()?.takeIf { it.isNotEmpty() },
-                    assetId = row.stringOrNull("asset_id")?.trim()?.takeIf { it.isNotEmpty() },
+                    locationHomeboxId = locationOf(row),
+                    assetId = assetId(row["asset_id"]),
                     name = name,
                     description = row.stringOrNull("description")?.trim().orEmpty(),
                     quantity = quantity,
@@ -306,8 +305,8 @@ class HomeboxSqliteReader {
                     serialNumber = row.stringOrNull("serial_number")?.trim().orEmpty(),
                     purchasePriceCents = parsePriceCents(row["purchase_price"]),
                     purchaseFrom = row.stringOrNull("purchase_from")?.trim().orEmpty(),
-                    purchaseDate = row.stringOrNull("purchase_time")?.trim()?.takeIf { it.isNotEmpty() },
-                    warrantyExpiresAt = row.stringOrNull("warranty_expires")?.trim()?.takeIf { it.isNotEmpty() },
+                    purchaseDate = date(row.text("purchase_date", "purchase_time")),
+                    warrantyExpiresAt = date(row.text("warranty_expires")),
                     notes = row.stringOrNull("notes")?.trim().orEmpty(),
                     archived = row.booleanOrDefault("archived", false),
                     labelHomeboxIds = labelIdsByItem[id].orEmpty(),
@@ -319,18 +318,13 @@ class HomeboxSqliteReader {
     }
 
     private fun readAttachments(
-        runner: SqliteQueryRunner,
-        tableName: String?,
+        rows: List<Map<String, Any?>>,
         warnings: MutableList<ImportRowWarning>,
     ): List<HomeboxBackupAttachment> {
-        val rows = queryExistingColumns(
-            runner = runner,
-            tableName = tableName,
-            wantedColumns = listOf("id", "item_id", "path", "title", "filename", "name", "mime_type", "primary"),
-        )
         val result = mutableListOf<HomeboxBackupAttachment>()
         rows.forEachIndexed { idx, row ->
-            val itemId = row.stringOrNull("item_id")?.trim().orEmpty()
+            if (row.text("type") == "thumbnail") return@forEachIndexed
+            val itemId = row.text("item_id", "item_attachments", "entity_attachments")
             val path = row.stringOrNull("path")?.trim().orEmpty()
             if (itemId.isEmpty() || path.isEmpty()) {
                 warnings.add(
@@ -344,6 +338,7 @@ class HomeboxSqliteReader {
             }
             val filename = row.stringOrNull("filename")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: row.stringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: row.text("title").takeIf { '.' in it }
                 ?: path.replace('\\', '/').substringAfterLast('/')
             result.add(
                 HomeboxBackupAttachment(
@@ -358,21 +353,6 @@ class HomeboxSqliteReader {
             )
         }
         return result
-    }
-
-    private fun queryExistingColumns(
-        runner: SqliteQueryRunner,
-        tableName: String?,
-        wantedColumns: List<String>,
-    ): List<Map<String, Any?>> {
-        if (tableName == null) return emptyList()
-        val quotedTable = quoteIdentifier(tableName)
-        val tableInfo = runner.query("PRAGMA table_info($quotedTable)")
-        val existingColumns = tableInfo.mapNotNull { it.stringOrNull("name")?.lowercase() }.toSet()
-        val selected = wantedColumns.filter { it in existingColumns }
-        if (selected.isEmpty()) return emptyList()
-        val columnList = selected.joinToString(", ") { quoteIdentifier(it) }
-        return runner.query("SELECT $columnList FROM $quotedTable")
     }
 
     private fun quoteIdentifier(name: String): String =
@@ -442,6 +422,24 @@ class HomeboxSqliteReader {
             else -> null
         }
 
+    /** Homebox numbers assets, prints them as 001-042 and uses 0 for none. */
+    private fun assetId(raw: Any?): String? = when (raw) {
+        null, is ByteArray -> null
+        is Number -> raw.toLong().takeIf { it > 0 }?.let { "%06d".format(Locale.ROOT, it) }?.let { it.take(3) + "-" + it.drop(3) }
+        else -> raw.toString().trim().ifEmpty { null }
+    }
+
+    /** Drops the time of day. Year 1 is how Homebox writes "no date". */
+    private fun date(raw: String): String? = when {
+        raw.isEmpty() || raw.startsWith("0001-01-01") -> null
+        ISO_DATE.containsMatchIn(raw) -> raw.take(10)
+        else -> raw
+    }
+
+    /** The first of [keys] that has a value, or an empty string. */
+    private fun Map<String, Any?>.text(vararg keys: String): String =
+        keys.firstNotNullOfOrNull { key -> stringOrNull(key)?.trim()?.ifEmpty { null } }.orEmpty()
+
     private fun Map<String, Any?>.stringOrNull(key: String): String? =
         when (val value = this[key]) {
             null -> null
@@ -461,6 +459,9 @@ class HomeboxSqliteReader {
         parseBoolean(this[key]) ?: default
 
     companion object {
+        private val ITEM_PARENT = arrayOf("item_children", "entity_children")
+        private val ITEM_LOCATION = arrayOf("location_id", "location_items", "entity_location_entities")
+        private val ISO_DATE = Regex("^\\d{4}-\\d{2}-\\d{2}(?=$|[T ])")
         private const val DEFAULT_COLOR = "#607D8B"
         private val HEX_COLOR_REGEX = Regex("^#?([0-9a-fA-F]{6})$")
 

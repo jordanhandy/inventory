@@ -10,6 +10,7 @@ import com.inventory.app.data.RoomInventoryRepository
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.LocalMediaBlobStore
 import com.inventory.app.backup.BackupEngine
+import com.inventory.app.backup.BackupManifest
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.MediaMetadata
 import com.inventory.app.model.ThumbnailGenerator
@@ -17,6 +18,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,10 +29,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** Uses a real socket, because the in-memory test host hides how uploads and downloads break off. */
 @RunWith(RobolectricTestRunner::class)
@@ -83,13 +90,13 @@ class BackupRoutesHttpTest {
             setRequestProperty("Authorization", "Bearer $token")
         }
 
-    private fun upload(url: String, token: String, file: ByteArray, confirm: Boolean = true): Pair<Int, String> {
-        val c = post("$url/restore", token)
+    private fun upload(url: String, token: String, file: ByteArray, confirm: Boolean = true, path: String = "/restore", name: String = "b"): Pair<Int, String> {
+        val c = post("$url$path", token)
         c.setRequestProperty("Content-Type", "multipart/form-data; boundary=XX")
         c.setChunkedStreamingMode(64 * 1024)
         c.outputStream.use { out ->
             if (confirm) out.write("--XX\r\nContent-Disposition: form-data; name=\"confirm\"\r\n\r\ntrue\r\n".toByteArray())
-            out.write("--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"b\"\r\n\r\n".toByteArray())
+            out.write("--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n\r\n".toByteArray())
             out.write(file)
             out.write("\r\n--XX--\r\n".toByteArray())
         }
@@ -113,6 +120,50 @@ class BackupRoutesHttpTest {
             }
             assertEquals(400, upload(url, token, ByteArray(8 * 1024 * 1024), confirm = false).first)
         }
+    }
+
+    @Test fun `a refused Homebox import reports the real reason`() = withServer(FakeBackupEngine()) { url, token ->
+        fun zip(name: String, bytes: ByteArray) = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { it.setLevel(0); it.putNextEntry(ZipEntry(name)); it.write(bytes); it.closeEntry() }
+        }.toByteArray()
+        val large = ByteArray(8 * 1024 * 1024)
+        fun import(file: ByteArray) = upload(url.removeSuffix("/backups"), token, file, confirm = false, path = "/import/homebox/preview", name = "export.zip")
+        listOf(
+            zip("notes.txt", ByteArray(10)) to "does not contain a Homebox",
+            zip("notes.txt", large) to "does not contain a Homebox",
+            zip("../evil", large) to "escapes target directory",
+        ).forEach { (file, reason) ->
+            val (code, body) = import(file)
+            assertEquals(400, code)
+            assertTrue("$reason: $body", body.contains(reason))
+        }
+    }
+
+    @Test fun `an upload waits for its reader instead of filling the memory`() {
+        val sent = AtomicLong()
+        var sentWhileNotReading = 0L
+        val engine = object : BackupEngine by FakeBackupEngine() {
+            override suspend fun restore(input: InputStream, passphrase: CharArray?): BackupManifest {
+                input.read()
+                delay(1_500)
+                sentWhileNotReading = sent.get()
+                throw IllegalArgumentException("done")
+            }
+        }
+        withServer(engine) { url, token ->
+            val c = post("$url/restore", token)
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=XX")
+            c.setChunkedStreamingMode(64 * 1024)
+            val block = ByteArray(1024 * 1024)
+            c.outputStream.use { out ->
+                out.write("--XX\r\nContent-Disposition: form-data; name=\"confirm\"\r\n\r\ntrue\r\n".toByteArray())
+                out.write("--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"b\"\r\n\r\n".toByteArray())
+                repeat(100) { out.write(block); sent.addAndGet(block.size.toLong()) }
+                out.write("\r\n--XX--\r\n".toByteArray())
+            }
+            assertEquals(400, c.responseCode)
+        }
+        assertTrue("$sentWhileNotReading bytes were taken in", sentWhileNotReading < 32L * 1024 * 1024)
     }
 
     @Test fun `an export that fails midway is a failed download`() {
