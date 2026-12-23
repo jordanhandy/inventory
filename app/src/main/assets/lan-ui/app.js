@@ -395,7 +395,7 @@
   }
 
   function switchView(viewName, { loadData = true } = {}) {
-    const valid = ['items', 'locations', 'labels', 'import', 'sessions'];
+    const valid = ['items', 'locations', 'labels', 'import', 'backups', 'sessions'];
     const next = valid.includes(viewName) ? viewName : 'items';
     state.activeView = next;
 
@@ -404,6 +404,7 @@
       locations: 'Locations',
       labels: 'Labels',
       import: 'Homebox Import',
+      backups: 'Backups',
       sessions: 'Storage & Sessions',
     };
     document.title = titleMap[next] + ' — Inventory LAN';
@@ -426,6 +427,7 @@
       if (next === 'items') refreshItems();
       else if (next === 'locations') refreshLocations();
       else if (next === 'labels') refreshLabels();
+      else if (next === 'backups') refreshBackups();
       else if (next === 'sessions') refreshSessionsAndStats();
     }
   }
@@ -1859,6 +1861,68 @@
     }
   }
 
+  // ==================== BACKUPS ====================
+
+  function missingFilesText(count) {
+    return count ? ', but ' + count + ' media files were missing or damaged and are not in the backup' : '';
+  }
+
+  function checkExportPassphrase(event) {
+    showAlert($('backups-error'), '');
+    if ($('backup-export-pass').value === $('backup-export-pass-repeat').value) return;
+    event.preventDefault();
+    showAlert($('backups-error'), 'The passphrases do not match.');
+  }
+
+  async function refreshBackups() {
+    showAlert($('backups-error'), '');
+    try {
+      const s = await api.getBackupStatus();
+      $('backup-schedule').textContent = s.enabled
+        ? (s.frequency === 'WEEKLY' ? 'Weekly' : 'Daily') + ', keeping the last ' + s.retentionCount + (s.encrypted ? ', encrypted.' : ', not encrypted.')
+        : 'Off.';
+      const last = s.last;
+      $('backup-last').textContent = !last ? 'No backup has run yet.'
+        : new Date(last.at).toLocaleString() + (last.success ? ': succeeded, ' + formatBytes(last.sizeBytes || 0) + missingFilesText(last.missingFiles) : ': failed. ' + (last.error || ''));
+    } catch (err) {
+      showAlert($('backups-error'), err?.message || 'Failed to load backup status.');
+    }
+  }
+
+  async function restoreBackup(event) {
+    event.preventDefault();
+    const file = $('backup-restore-file').files[0];
+    if (!file) return;
+    const ok = await confirmAction({
+      title: 'Replace the whole inventory?',
+      message: 'Everything on the phone is replaced with this backup. This cannot be undone.',
+      confirmLabel: 'Restore and replace',
+    });
+    if (!ok) return;
+    const btn = $('backup-restore-btn');
+    btn.disabled = true;
+    showAlert($('backups-error'), '');
+    try {
+      const result = await api.restoreBackup(file, $('backup-restore-pass').value);
+      $('backup-restore-form').reset();
+      showPairScreen('Backup restored' + missingFilesText(result?.missingFiles) + '. Pair again with a new PIN from the app.');
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('backups-error'), err?.message || 'Restore failed. Nothing was changed.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // A successful download does not load the frame; only an error response does.
+  function showExportError() {
+    const text = $('backup-export-frame').contentDocument?.body?.textContent?.trim();
+    if (!text) return;
+    let message = 'Backup download failed.';
+    try { message = JSON.parse(text).error || message; } catch { /* Not JSON. */ }
+    showAlert($('backups-error'), message);
+  }
+
   // ==================== DROP ZONE WIRING ====================
 
   function wireDropzone(zoneEl, onFiles) {
@@ -1985,6 +2049,7 @@
     $('refresh-all-btn').addEventListener('click', async () => {
       await loadReferenceData();
       if (state.activeView === 'items') await refreshItems();
+      else if (state.activeView === 'backups') await refreshBackups();
       else if (state.activeView === 'sessions') await refreshSessionsAndStats();
       toast('Refreshed.', 'success');
     });
@@ -2149,6 +2214,11 @@
     $('import-another-btn').addEventListener('click', resetImportWizard);
     $('import-commit-btn').addEventListener('click', commitHomeboxImport);
     $('import-view-items-btn').addEventListener('click', () => switchView('items'));
+
+    // Backups
+    $('backup-export-form').addEventListener('submit', checkExportPassphrase);
+    $('backup-restore-form').addEventListener('submit', restoreBackup);
+    $('backup-export-frame').addEventListener('load', showExportError);
 
     // Storage & sessions
     $('sessions-refresh-btn').addEventListener('click', refreshSessionsAndStats);

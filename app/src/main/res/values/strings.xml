@@ -7,4 +7,7 @@
     <string name="lan_server_starting">Starting local server…</string>
     <string name="lan_server_no_wifi">Running — connect to Wi-Fi for LAN access</string>
     <string name="lan_server_stop_action">Stop Server</string>
+    <string name="backup_channel_name">Backups</string>
+    <string name="backup_running">Backing up inventory</string>
+    <string name="backup_failed">Inventory backup failed</string>
 </resources>

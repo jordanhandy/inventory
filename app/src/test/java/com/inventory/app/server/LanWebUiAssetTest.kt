@@ -139,6 +139,8 @@ class LanWebUiAssetTest {
             assertTrue("Missing labels view", lower.contains("view-labels"))
             assertTrue("Missing import view", lower.contains("view-import"))
             assertTrue("Missing sessions view", lower.contains("view-sessions"))
+            assertTrue("Missing passphrase check", lower.contains("backup-export-pass-repeat"))
+            assertTrue("Missing backups view", lower.contains("view-backups"))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing api.js script", html.contains("/api.js"))
             assertTrue("Missing app.js script", html.contains("/app.js"))

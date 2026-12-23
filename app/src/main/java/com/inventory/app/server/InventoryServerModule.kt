@@ -1,5 +1,6 @@
 package com.inventory.app.server
 
+import com.inventory.app.backup.BackupException
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
@@ -73,7 +74,8 @@ const val SESSION_COOKIE_NAME = "inv_session"
 private const val API_PREFIX = "/api/v1"
 private const val DEFAULT_LIST_LIMIT = 100
 private const val MAX_LIST_LIMIT = 500
-private const val DEFAULT_MULTIPART_FIELD_LIMIT = 50L * 1024 * 1024
+// Ktor applies this limit to file parts too. Files are streamed to disk, where free space is the real limit.
+internal const val MULTIPART_PART_LIMIT = Long.MAX_VALUE
 private val AuthenticatedSessionKey = AttributeKey<ServerSession>("AuthenticatedSession")
 
 data class LanUiAsset(
@@ -95,6 +97,7 @@ fun Application.inventoryServerModule(
     lanUiAssetProvider: LanUiAssetProvider? = null,
     clock: () -> Long = System::currentTimeMillis,
     idGenerator: () -> String = { UUID.randomUUID().toString() },
+    backups: LanBackups? = null,
 ) {
     install(ContentNegotiation) {
         json(
@@ -142,6 +145,12 @@ fun Application.inventoryServerModule(
             call.respond(
                 HttpStatusCode.Conflict,
                 ApiErrorResponse(cause.message ?: "Conflict", "conflict"),
+            )
+        }
+        exception<BackupException> { call, cause ->
+            call.respond(
+                cause.httpStatus(),
+                ApiErrorResponse(cause.message ?: "Backup failed", cause.reason.name.lowercase()),
             )
         }
         exception<InsufficientStorageException> { call, cause ->
@@ -472,7 +481,7 @@ fun Application.inventoryServerModule(
                     var title = ""
                     var isPrimary = false
 
-                    val multipart = call.receiveMultipart(formFieldLimit = DEFAULT_MULTIPART_FIELD_LIMIT)
+                    val multipart = call.receiveMultipart(formFieldLimit = MULTIPART_PART_LIMIT)
                     multipart.forEachPart { part ->
                         try {
                             when (part) {
@@ -776,7 +785,7 @@ fun Application.inventoryServerModule(
                     var contentTypeHeader: String? = null
                     var preview: com.inventory.app.model.ImportPreview? = null
 
-                    val multipart = call.receiveMultipart(formFieldLimit = DEFAULT_MULTIPART_FIELD_LIMIT)
+                    val multipart = call.receiveMultipart(formFieldLimit = MULTIPART_PART_LIMIT)
                     multipart.forEachPart { part ->
                         try {
                             if (part is PartData.FileItem && preview == null) {
@@ -814,6 +823,8 @@ fun Application.inventoryServerModule(
                     call.respond(report.toDto())
                 }
             }
+
+            backups?.let { backupRoutes(it, clock, ::clearSessionCookie) }
 
             get("/stats") {
                 val mediaBytes = blobStore.totalMediaBytes()

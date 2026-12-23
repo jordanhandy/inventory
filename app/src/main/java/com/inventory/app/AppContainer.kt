@@ -1,7 +1,17 @@
 package com.inventory.app
 
 import android.content.Context
+import android.net.Uri
+import com.inventory.app.backup.BackupEngine
+import com.inventory.app.backup.BackupRunner
+import com.inventory.app.backup.BackupScheduler
+import com.inventory.app.backup.BackupSettingsStore
+import com.inventory.app.backup.KeystoreSecretStore
+import com.inventory.app.backup.LocalBackupEngine
+import com.inventory.app.backup.SafBackupDestination
+import com.inventory.app.backup.SecretStore
 import com.inventory.app.data.InventoryDatabase
+import com.inventory.app.data.InventorySnapshotStore
 import com.inventory.app.data.RoomInventoryRepository
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.AndroidThumbnailGenerator
@@ -9,6 +19,9 @@ import com.inventory.app.media.LocalMediaBlobStore
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.ThumbnailGenerator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
 class AppContainer(context: Context) {
@@ -24,4 +37,23 @@ class AppContainer(context: Context) {
         thumbnailGenerator = thumbnailGenerator,
         tempDir = File(appContext.cacheDir, "imports"),
     )
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val secretStore: SecretStore = KeystoreSecretStore(appContext)
+    val backupSettings = BackupSettingsStore(database.syncMetaDao())
+    val backupEngine: BackupEngine = LocalBackupEngine(
+        snapshots = InventorySnapshotStore(appContext, database),
+        repository = repository,
+        blobStore = blobStore,
+        thumbnails = thumbnailGenerator,
+        // Not cacheDir: Android may clear that in the middle of a restore.
+        stagingRoot = File(appContext.filesDir, "backup-staging"),
+        appVersion = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty(),
+        scope = appScope,
+    )
+    val backupRunner = BackupRunner(
+        backupEngine, backupSettings, secretStore,
+        { SafBackupDestination(appContext.contentResolver, Uri.parse(it)) },
+    )
+    val backupScheduler = BackupScheduler(appContext)
 }

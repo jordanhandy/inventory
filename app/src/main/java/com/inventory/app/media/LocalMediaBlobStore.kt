@@ -21,6 +21,8 @@ class LocalMediaBlobStore(
     private val rootDir: File,
     private val freeSpaceProvider: (File) -> Long = ::defaultFreeSpace,
     private val minFreeBytes: Long = DEFAULT_MIN_FREE_BYTES,
+    private val gcMinAgeMillis: Long = DEFAULT_GC_MIN_AGE_MILLIS,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : MediaBlobStore {
     private val mediaDir = File(rootDir, MEDIA_DIR_NAME)
     private val thumbsDir = File(rootDir, THUMBS_DIR_NAME)
@@ -94,6 +96,8 @@ class LocalMediaBlobStore(
                 val target = fileFor(sha256)
                 target.parentFile?.mkdirs()
                 if (target.exists()) {
+                    // Refresh the age so cleanup does not remove a blob that is about to be referenced again.
+                    target.setLastModified(clock())
                     tempFile.delete()
                     return@withContext StoredBlob(
                         sha256 = sha256,
@@ -131,11 +135,13 @@ class LocalMediaBlobStore(
     override suspend fun deleteUnreferenced(referencedHashes: Set<String>): Int =
         withContext(Dispatchers.IO) {
             var deletedBlobs = 0
+            // Recent files may belong to an upload whose database row is not written yet.
+            val cutoff = clock() - gcMinAgeMillis
             if (mediaDir.exists()) {
                 mediaDir.walkBottomUp().forEach { entry ->
                     if (entry == mediaDir) return@forEach
                     if (entry.isFile) {
-                        if (entry.name !in referencedHashes && entry.delete()) {
+                        if (entry.name !in referencedHashes && entry.lastModified() <= cutoff && entry.delete()) {
                             deletedBlobs++
                         }
                     } else if (entry.isDirectory && entry.list().isNullOrEmpty()) {
@@ -145,7 +151,7 @@ class LocalMediaBlobStore(
             }
             if (thumbsDir.exists()) {
                 thumbsDir.listFiles().orEmpty().forEach { entry ->
-                    if (entry.isFile) {
+                    if (entry.isFile && !entry.name.endsWith(".tmp") && entry.lastModified() <= cutoff) {
                         val hash = entry.name.removeSuffix(".jpg")
                         if (hash !in referencedHashes) {
                             entry.delete()
@@ -176,6 +182,7 @@ class LocalMediaBlobStore(
 
     companion object {
         const val DEFAULT_MIN_FREE_BYTES: Long = 50L * 1024 * 1024
+        const val DEFAULT_GC_MIN_AGE_MILLIS: Long = 24L * 60 * 60 * 1000
         private const val MEDIA_DIR_NAME = "media"
         private const val THUMBS_DIR_NAME = "thumbs"
         private const val TMP_DIR_NAME = "tmp"

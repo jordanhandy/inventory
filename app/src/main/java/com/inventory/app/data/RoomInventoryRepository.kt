@@ -20,6 +20,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
+internal const val KEY_SYNC_VERSION = "current_sync_version"
+
 class RoomInventoryRepository(
     private val db: InventoryDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -666,7 +668,6 @@ class RoomInventoryRepository(
     )
 
     companion object {
-        const val KEY_SYNC_VERSION = "current_sync_version"
         private const val SQL_CHUNK_SIZE = 500
         private val ftsTokenRegex = Regex("[\\p{L}\\p{N}_]+")
 

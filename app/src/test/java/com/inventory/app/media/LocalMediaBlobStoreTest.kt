@@ -149,6 +149,7 @@ class LocalMediaBlobStoreTest {
         val store = LocalMediaBlobStore(
             rootDir = root,
             freeSpaceProvider = { 500L * 1024 * 1024 },
+            gcMinAgeMillis = 0L,
         )
 
         val kept = store.put(ByteArrayInputStream("keep-me".toByteArray()))
@@ -205,5 +206,42 @@ class LocalMediaBlobStoreTest {
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    @Test
+    fun `deleteUnreferenced keeps temp thumbnails and recent files`() = runTest {
+        var now = System.currentTimeMillis()
+        val store = LocalMediaBlobStore(
+            rootDir = tempFolder.newFolder("store-gc-age"),
+            freeSpaceProvider = { 500L * 1024 * 1024 },
+            clock = { now },
+        )
+        val orphan = store.put(ByteArrayInputStream("orphan".toByteArray()))
+        val tmpThumb = File(store.thumbFileFor(orphan.sha256).parentFile, ".x.jpg.1.tmp").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1))
+        }
+
+        assertEquals(0, store.deleteUnreferenced(emptySet()))
+        assertTrue(orphan.file.exists())
+
+        now += 2 * 86_400_000L
+        assertEquals(1, store.deleteUnreferenced(emptySet()))
+        assertFalse(orphan.file.exists())
+        assertTrue(tmpThumb.exists())
+    }
+
+    @Test
+    fun `re-adding an old blob protects it from cleanup`() = runTest {
+        val store = LocalMediaBlobStore(
+            rootDir = tempFolder.newFolder("store-gc-dedupe"),
+            freeSpaceProvider = { 500L * 1024 * 1024 },
+        )
+        val blob = store.put(ByteArrayInputStream("same".toByteArray()))
+        blob.file.setLastModified(System.currentTimeMillis() - 3 * 86_400_000L)
+
+        store.put(ByteArrayInputStream("same".toByteArray()))
+
+        assertEquals(0, store.deleteUnreferenced(emptySet()))
     }
 }

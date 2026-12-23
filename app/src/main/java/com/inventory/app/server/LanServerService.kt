@@ -57,6 +57,7 @@ data class LanServerDependencies(
     val thumbnailGenerator: ThumbnailGenerator? = null,
     val lanUiAssetProvider: LanUiAssetProvider? = null,
     val clock: () -> Long = System::currentTimeMillis,
+    val backups: LanBackups? = null,
 )
 
 data class LanAddress(
@@ -229,6 +230,7 @@ class LanServerService : Service() {
                 thumbnailGenerator = deps.thumbnailGenerator,
                 lanUiAssetProvider = assetProvider,
                 clock = deps.clock,
+                backups = deps.backups,
             )
         }.start(wait = false)
 

@@ -1,6 +1,7 @@
 package com.inventory.app
 
 import android.app.Application
+import com.inventory.app.server.LanBackups
 import com.inventory.app.server.LanServerDependencies
 import com.inventory.app.server.LanServerService
 
@@ -17,6 +18,7 @@ class InventoryApplication : Application() {
                 blobStore = container.blobStore,
                 importCoordinator = container.importCoordinator,
                 thumbnailGenerator = container.thumbnailGenerator,
+                backups = LanBackups(container.backupEngine, container.backupSettings),
             )
         }
     }
