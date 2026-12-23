@@ -29,6 +29,11 @@ import com.inventory.app.media.LocalMediaBlobStore
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.ThumbnailGenerator
+import com.inventory.app.sync.MirrorRecovery
+import com.inventory.app.sync.SyncEngine
+import com.inventory.app.sync.SyncSettingsStore
+import com.inventory.app.sync.SyncSource
+import com.inventory.app.sync.WebSyncScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +53,7 @@ class AppContainer(context: Context) {
         tempDir = File(appContext.cacheDir, "imports"),
     )
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val secretStore: SecretStore = KeystoreSecretStore(appContext)
     val backupSettings = BackupSettingsStore(database.syncMetaDao())
     val backupEngine: BackupEngine = LocalBackupEngine(
@@ -66,6 +71,12 @@ class AppContainer(context: Context) {
         { SafBackupDestination(appContext.contentResolver, Uri.parse(it)) },
     )
     val backupScheduler = BackupScheduler(appContext)
+
+    val syncSettings = SyncSettingsStore(database.syncMetaDao())
+    val syncEngine = SyncEngine(
+        SyncSource(database), syncSettings, secretStore, blobStore, MirrorRecovery(appContext, backupEngine, blobStore, syncSettings),
+    )
+    val webSyncScheduler = WebSyncScheduler(appContext)
 
     val aiSettings = AiSettingsStore(database.syncMetaDao())
     val geminiNano = GeminiNanoProvider()

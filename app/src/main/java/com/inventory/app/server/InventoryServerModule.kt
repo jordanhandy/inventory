@@ -101,6 +101,7 @@ fun Application.inventoryServerModule(
     idGenerator: () -> String = { UUID.randomUUID().toString() },
     backups: LanBackups? = null,
     ai: AiQueryEngine? = null,
+    sync: LanSync? = null,
 ) {
     install(ContentNegotiation) {
         json(
@@ -836,6 +837,8 @@ fun Application.inventoryServerModule(
             backups?.let { backupRoutes(it, clock, ::clearSessionCookie) }
 
             ai?.let { engine -> aiRoutes(engine, clock) { it.attributes[AuthenticatedSessionKey].id } }
+
+            sync?.let { syncRoutes(it) }
 
             get("/stats") {
                 val mediaBytes = blobStore.totalMediaBytes()

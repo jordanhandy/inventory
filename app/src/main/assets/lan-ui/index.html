@@ -535,6 +535,13 @@
           <p id="backup-last" class="meta-text"></p>
           <p class="meta-text">Change the schedule and folder in the Android app under Tools, Backups.</p>
         </div>
+        <div class="card-surface import-card">
+          <h2>Web mirror</h2>
+          <p id="sync-host"></p>
+          <p id="sync-last" class="meta-text" role="status"></p>
+          <p class="meta-text">Set up the mirror or restore from it in the Android app under Tools, Web Sync.</p>
+          <button id="sync-now-btn" type="button" class="btn btn-secondary" hidden>Sync now</button>
+        </div>
         <form id="backup-export-form" class="card-surface import-card" method="post" action="/api/v1/backups/export" target="backup-export-frame">
           <h2>Download a backup</h2>
           <div class="field">

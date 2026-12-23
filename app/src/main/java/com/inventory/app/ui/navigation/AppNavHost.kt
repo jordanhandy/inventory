@@ -49,6 +49,8 @@ import com.inventory.app.ui.tools.ImportWizardScreen
 import com.inventory.app.ui.tools.LabelsScreen
 import com.inventory.app.ui.tools.ToolsScreen
 import com.inventory.app.ui.tools.ToolsViewModel
+import com.inventory.app.ui.tools.WebSyncScreen
+import com.inventory.app.ui.tools.WebSyncViewModel
 
 enum class AppTab(
     val route: String,
@@ -69,6 +71,7 @@ object Routes {
     const val LABELS = "tools/labels"
     const val IMPORT_WIZARD = "tools/import"
     const val BACKUPS = "tools/backups"
+    const val WEB_SYNC = "tools/web-sync"
     const val AI_SETTINGS = "tools/ai"
 
     fun itemDetail(itemId: String): String = "item/$itemId"
@@ -111,6 +114,7 @@ fun AppNavHost(
     )
 
     val backupsViewModel: BackupsViewModel = viewModel(factory = BackupsViewModel.factory(container))
+    val webSyncViewModel: WebSyncViewModel = viewModel(factory = WebSyncViewModel.factory(container))
     val askViewModel: AskViewModel = viewModel(factory = AskViewModel.factory(container))
     val aiSettingsViewModel: AiSettingsViewModel = viewModel(factory = AiSettingsViewModel.factory(container))
 
@@ -200,6 +204,7 @@ fun AppNavHost(
                     onOpenLabels = { navController.navigate(Routes.LABELS) },
                     onOpenImportWizard = { navController.navigate(Routes.IMPORT_WIZARD) },
                     onOpenBackups = { navController.navigate(Routes.BACKUPS) },
+                    onOpenWebSync = { navController.navigate(Routes.WEB_SYNC) },
                     onOpenAiSettings = { navController.navigate(Routes.AI_SETTINGS) },
                 )
             }
@@ -212,6 +217,12 @@ fun AppNavHost(
             composable(Routes.BACKUPS) {
                 BackupsScreen(
                     viewModel = backupsViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.WEB_SYNC) {
+                WebSyncScreen(
+                    viewModel = webSyncViewModel,
                     onBack = { navController.popBackStack() },
                 )
             }

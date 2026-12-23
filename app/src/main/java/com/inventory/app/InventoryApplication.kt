@@ -4,6 +4,7 @@ import android.app.Application
 import com.inventory.app.server.LanBackups
 import com.inventory.app.server.LanServerDependencies
 import com.inventory.app.server.LanServerService
+import com.inventory.app.server.LanSync
 
 class InventoryApplication : Application() {
     lateinit var container: AppContainer
@@ -20,6 +21,7 @@ class InventoryApplication : Application() {
                 thumbnailGenerator = container.thumbnailGenerator,
                 backups = LanBackups(container.backupEngine, container.backupSettings),
                 ai = container.aiEngine,
+                sync = LanSync(container.syncEngine, container.syncSettings, container.appScope),
             )
         }
     }

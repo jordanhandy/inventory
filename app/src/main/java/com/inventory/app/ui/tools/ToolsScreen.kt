@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
@@ -56,6 +57,7 @@ fun ToolsScreen(
     onOpenLabels: () -> Unit,
     onOpenImportWizard: () -> Unit,
     onOpenBackups: () -> Unit,
+    onOpenWebSync: () -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -108,6 +110,15 @@ fun ToolsScreen(
                     title = "Backups",
                     subtitle = "Automatic backups, encryption and restore",
                     onClick = onOpenBackups,
+                )
+            }
+
+            item(key = "web-sync-card") {
+                ToolNavigationCard(
+                    icon = Icons.Rounded.CloudSync,
+                    title = "Web Sync",
+                    subtitle = "Read-only copy on your own server",
+                    onClick = onOpenWebSync,
                 )
             }
 
