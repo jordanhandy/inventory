@@ -322,8 +322,9 @@ class HomeboxSqliteReader {
         warnings: MutableList<ImportRowWarning>,
     ): List<HomeboxBackupAttachment> {
         val result = mutableListOf<HomeboxBackupAttachment>()
-        rows.forEachIndexed { idx, row ->
-            if (row.text("type") == "thumbnail") return@forEachIndexed
+        // Homebox exports rows in no useful order. The oldest photo has to come first.
+        rows.withIndex().sortedBy { it.value.text("created_at") }.forEach { (idx, row) ->
+            if (row.text("type") == "thumbnail") return@forEach
             val itemId = row.text("item_id", "item_attachments", "entity_attachments")
             val path = row.stringOrNull("path")?.trim().orEmpty()
             if (itemId.isEmpty() || path.isEmpty()) {
@@ -334,7 +335,7 @@ class HomeboxSqliteReader {
                         message = "Skipped attachment with missing item_id or path",
                     ),
                 )
-                return@forEachIndexed
+                return@forEach
             }
             val filename = row.stringOrNull("filename")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: row.stringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }

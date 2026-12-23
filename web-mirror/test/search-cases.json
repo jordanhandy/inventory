@@ -1,0 +1,39 @@
+{
+  "about": "Rules for search, checked by ItemSearchTest.kt (phone and LAN) and search.test.mjs (mirror). Expected IDs are in order, best match first.",
+  "items": [
+    { "id": "drill", "name": "Hammer Drill", "description": "Heavy masonry tool", "manufacturer": "Makita", "modelNumber": "XPH14", "serialNumber": "SN-778899", "assetId": "001-042", "purchaseFrom": "Hardware Depot", "notes": "Red tote", "customFields": { "voltage": "18V" }, "location": "Garage", "labels": ["Power Tools"] },
+    { "id": "hammer", "name": "Hammer", "description": "Claw", "location": "Garage", "labels": ["Hand Tools"] },
+    { "id": "grill", "name": "Grill", "description": "Gas, for the patio", "location": "Garden" },
+    { "id": "screwdriver", "name": "Screwdriver Set", "notes": "Fits the drill bits", "location": "Office" },
+    { "id": "espresso", "name": "Café Machine", "manufacturer": "De'Longhi", "serialNumber": "SN-778800", "location": "Kitchen", "labels": ["Appliance"] },
+    { "id": "laptop", "name": "Laptop", "manufacturer": "Lenovo", "location": "Office" },
+    { "id": "lamp", "name": "Desk Lamp", "location": "Office" }
+  ],
+  "cases": [
+    { "why": "whole word, then the same word in another field, then a typo", "q": "drill", "expected": ["drill", "screwdriver", "grill"] },
+    { "why": "start of a word", "q": "scre", "expected": ["screwdriver"] },
+    { "why": "part of a word", "q": "driver", "expected": ["screwdriver"] },
+    { "why": "missing letter", "q": "hamer", "expected": ["drill", "hammer"] },
+    { "why": "swapped letters", "q": "lapotp", "expected": ["laptop"] },
+    { "why": "two typos in a long word", "q": "scerwdrivr", "expected": ["screwdriver"] },
+    { "why": "typo while still typing", "q": "screewdr", "expected": ["screwdriver"] },
+    { "why": "short words get one typo only as whole words", "q": "lamp", "expected": ["lamp"] },
+    { "why": "three letters get no typo", "q": "gsa", "expected": [] },
+    { "why": "numbers get no typo", "q": "778898", "expected": [] },
+    { "why": "numbers", "q": "SN-778899", "expected": ["drill"] },
+    { "why": "asset ID", "q": "001-042", "expected": ["drill"] },
+    { "why": "words may match different fields", "q": "makita garage", "expected": ["drill"] },
+    { "why": "every word must match", "q": "makita office", "expected": [] },
+    { "why": "accents and case", "q": "CAFE", "expected": ["espresso"] },
+    { "why": "accents in the query", "q": "çafé", "expected": ["espresso"] },
+    { "why": "label", "q": "appliance", "expected": ["espresso"] },
+    { "why": "location", "q": "kitchen", "expected": ["espresso"] },
+    { "why": "purchased from is off by default", "q": "depot", "expected": [] },
+    { "why": "custom fields are off by default", "q": "18v", "expected": [] },
+    { "why": "chosen: purchased from", "q": "depot", "fields": ["purchaseFrom"], "expected": ["drill"] },
+    { "why": "chosen: custom field value", "q": "18v", "fields": ["customFields"], "expected": ["drill"] },
+    { "why": "chosen: custom field name", "q": "voltage", "fields": ["name", "customFields"], "expected": ["drill"] },
+    { "why": "fields that are not chosen do not match", "q": "drill", "fields": ["notes"], "expected": ["screwdriver"] },
+    { "why": "only punctuation", "q": "--- *** \"\"", "expected": [] }
+  ]
+}

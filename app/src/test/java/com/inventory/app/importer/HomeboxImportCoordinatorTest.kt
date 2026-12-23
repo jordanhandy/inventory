@@ -614,6 +614,24 @@ class HomeboxImportCoordinatorTest {
     }
 
     @Test
+    fun `photos that Homebox did not type are recognised by content and keep their order`() = runTest {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        // Homebox gave every attachment from before June 2025 this type, and its paths have no extension.
+        fun row(id: String, created: String) =
+            """{"id":"$id","type":"photo","primary":false,"title":"Front","path":"group/documents/$id","mime_type":"application/octet-stream","created_at":"$created","entity_attachments":"e-drill"}"""
+        val export = homeboxExport() + mapOf(
+            "attachments.json" to "[${row("a-late", "2024-03-01T00:00:00Z")},${row("a-first", "2024-01-01T00:00:00Z")},${row("a-mid", "2024-02-01T00:00:00Z")}]".toByteArray(),
+            "attachments/a-late" to jpeg + 3, "attachments/a-first" to jpeg + 1, "attachments/a-mid" to jpeg + 2,
+        )
+        val preview = coordinator.previewZip(ByteArrayInputStream(buildZip(export)))
+        coordinator.commit(preview.importToken, ConflictMode.SKIP)
+
+        val photos = repository.getItemDetail(repository.findItemByHomeboxId("e-drill")!!.id)!!.attachments
+        assertEquals(List(3) { AttachmentKind.PHOTO to "image/jpeg" }, photos.map { it.kind to it.mimeType })
+        assertEquals(listOf<Byte>(1, 2, 3), photos.map { blobStore.fileFor(it.sha256).readBytes().last() })
+    }
+
+    @Test
     fun `Homebox JSON export with a newer layout or broken JSON is refused with a reason`() = runTest {
         val newer = runCatching { coordinator.previewZip(ByteArrayInputStream(buildZip(homeboxExport(schemaVersion = 2)))) }
         assertTrue(newer.exceptionOrNull().toString(), newer.exceptionOrNull()!!.message!!.contains("newer Homebox"))

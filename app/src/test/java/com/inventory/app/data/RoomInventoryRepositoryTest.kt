@@ -9,6 +9,7 @@ import com.inventory.app.model.Item
 import com.inventory.app.model.ItemQuery
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
+import com.inventory.app.model.SearchField
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -86,7 +87,7 @@ class RoomInventoryRepositoryTest {
     }
 
     @Test
-    fun `fts4 search matches name description notes serialNumber and customFields`() = runTest {
+    fun `search matches words of the chosen fields and survives odd input`() = runTest {
         repository.upsertItem(
             Item(
                 id = "item-drill",
@@ -120,9 +121,12 @@ class RoomInventoryRepositoryTest {
         assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(searchQuery = "Makita")).map { it.item.id })
         assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(searchQuery = "XPH14")).map { it.item.id })
         assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(searchQuery = "ASSET-900")).map { it.item.id })
-        assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(searchQuery = "Hardware")).map { it.item.id })
-        assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(searchQuery = "GAR42")).map { it.item.id })
-        assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(searchQuery = "18V")).map { it.item.id })
+        assertTrue(repository.listItems(ItemQuery(searchQuery = "GAR42")).isEmpty())
+        val everywhere = SearchField.entries.toSet()
+        for (query in listOf("Hardware", "GAR42", "18V")) {
+            assertEquals(listOf("item-drill"), repository.listItems(ItemQuery(query, everywhere)).map { it.item.id })
+            assertEquals(listOf("item-drill"), repository.observeItems(ItemQuery(query, everywhere)).first().map { it.item.id })
+        }
 
         // Punctuation, unmatched quotes, wildcards, and FTS operators must not crash.
         assertEquals(
@@ -132,6 +136,31 @@ class RoomInventoryRepositoryTest {
         assertTrue(repository.listItems(ItemQuery(searchQuery = "OR NOT \"\"\" --- ***")).isEmpty())
         assertTrue(repository.listItems(ItemQuery(searchQuery = "name:Desk")).isEmpty())
         assertTrue(repository.listItems(ItemQuery(searchQuery = "--- *** \"\"")).isEmpty())
+    }
+
+    @Test
+    fun `search forgives typos, ranks before paging and returns labels, location and photos`() = runTest {
+        repository.upsertLocation(Location(id = "garage", name = "Garage", createdAt = now, updatedAt = now))
+        repository.upsertLabel(Label(id = "tools", name = "Tools", createdAt = now, updatedAt = now))
+        repository.upsertItem(Item(id = "best", locationId = "garage", name = "Hammer", createdAt = now, updatedAt = now), listOf("tools"))
+        repository.upsertAttachment(
+            Attachment(
+                id = "photo", itemId = "best", sha256 = "a".repeat(64), originalFilename = "a.jpg", mimeType = "image/jpeg",
+                sizeBytes = 1, kind = AttachmentKind.PHOTO, createdAt = now, updatedAt = now,
+            ),
+        )
+        now = 2_000L
+        repository.upsertItem(Item(id = "newer", name = "Box", notes = "hammer inside", createdAt = now, updatedAt = now))
+        repository.upsertItem(Item(id = "other", name = "Lamp", createdAt = now, updatedAt = now))
+
+        assertEquals(listOf("best", "newer"), repository.listItems(ItemQuery("hamemr")).map { it.item.id })
+        assertEquals(listOf("newer"), repository.listItems(ItemQuery("hammer", limit = 1, offset = 1)).map { it.item.id })
+        for (found in listOf(repository.listItems(ItemQuery("garage tools")), repository.observeItems(ItemQuery("garage tools")).first())) {
+            val best = found.single()
+            assertEquals(listOf("Garage", "Tools", "photo"), listOf(best.location?.name, best.labels.single().name, best.attachments.single().id))
+        }
+        // Clients that fetch changes page by version, so their order must not depend on the match.
+        assertEquals(listOf("best", "newer"), repository.listItems(ItemQuery("hammer", updatedSince = 0)).map { it.item.id })
     }
 
     @Test

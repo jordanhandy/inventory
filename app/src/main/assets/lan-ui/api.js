@@ -118,8 +118,8 @@
       return request('/stats', { skipAuthRedirect });
     },
 
-    listItems({ q, locationId, labelId, archived, updatedSince, limit = 200, offset = 0 } = {}) {
-      return request('/items' + qs({ q, locationId, labelId, archived, updatedSince, limit, offset }));
+    listItems({ q, fields, locationId, labelId, archived, updatedSince, limit = 200, offset = 0 } = {}) {
+      return request('/items' + qs({ q, fields, locationId, labelId, archived, updatedSince, limit, offset }));
     },
 
     getItem(id) {

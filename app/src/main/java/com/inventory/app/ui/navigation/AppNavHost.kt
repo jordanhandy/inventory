@@ -89,6 +89,7 @@ fun AppNavHost(
             repository = container.repository,
             blobStore = container.blobStore,
             thumbnailGenerator = container.thumbnailGenerator,
+            searchSettings = container.searchSettings,
         ),
     )
     val locationsViewModel: LocationsViewModel = viewModel(

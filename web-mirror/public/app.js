@@ -2,7 +2,23 @@
 // Read-only pages. All text from the inventory goes through textContent.
 
 const $ = (id) => document.getElementById(id);
-const filters = { q: '', location: '', label: '', archived: '' };
+const FIELDS_KEY = 'mirror_search_fields';
+/** Name in the API, text to show, searched by default. */
+const SEARCH_FIELDS = [
+  ['name', 'Name', true],
+  ['description', 'Description', true],
+  ['manufacturer', 'Manufacturer', true],
+  ['modelNumber', 'Model', true],
+  ['serialNumber', 'Serial number', true],
+  ['assetId', 'Asset ID', true],
+  ['location', 'Location', true],
+  ['labels', 'Labels', true],
+  ['notes', 'Notes', true],
+  ['purchaseFrom', 'Purchased from', false],
+  ['customFields', 'Custom fields', false],
+];
+const standard = SEARCH_FIELDS.filter(([, , on]) => on).map(([key]) => key).join();
+const filters = { q: '', fields: standard, location: '', label: '', archived: '' };
 let round = 0; // Answers to older questions are dropped.
 let shown = 0;
 
@@ -104,7 +120,10 @@ async function search(more = false) {
     if (mine !== round) return;
     showError($('list-error'), null);
     const entries = items.map((item) => {
-      const link = make('a', { href: `#item/${encodeURIComponent(item.id)}` },
+      // ponytail: loads the original photo, because the phone does not send thumbnails. Lazy loading limits it to what is seen.
+      const photo = make(item.photo ? 'img' : 'span', { className: 'photo', ...(item.photo && { loading: 'lazy', alt: '', src: `/files/${item.photo}` }) });
+      photo.addEventListener('error', () => photo.replaceWith(make('span', { className: 'photo' })));
+      const link = make('a', { href: `#item/${encodeURIComponent(item.id)}` }, photo,
         make('span', { className: 'name', textContent: item.name }),
         item.quantity === 1 ? null : make('span', { className: 'muted number', textContent: `× ${item.quantity}` }),
         item.archived ? make('span', { className: 'muted', textContent: 'Archived' }) : null,
@@ -132,7 +151,12 @@ function media(file) {
   const url = `/files/${file.sha256}`;
   if (file.kind === 'VIDEO') return make('video', { src: url, controls: true, preload: 'metadata', ariaLabel: name });
   const link = make('a', { href: url, target: '_blank', rel: 'noopener' });
-  if (file.kind === 'PHOTO') link.append(make('img', { src: url, alt: name, loading: 'lazy' })); else link.textContent = name;
+  if (file.kind === 'PHOTO') {
+    const image = make('img', { src: url, alt: name, loading: 'lazy' });
+    // Most browsers cannot decode HEIC. The link still opens or downloads the file.
+    image.addEventListener('error', () => { link.textContent = `${name} (this browser cannot show it)`; });
+    link.append(image);
+  } else link.textContent = name;
   return link;
 }
 
@@ -185,6 +209,28 @@ $('search').addEventListener('input', () => {
   clearTimeout(typing);
   typing = setTimeout(() => { filters.q = $('search').value; search(); }, 200);
 });
+
+/** Shows the choice, and keeps the last field on, because a search in no fields finds nothing. */
+function showFields() {
+  const chosen = filters.fields.split(',');
+  for (const box of $('fields').querySelectorAll('input')) {
+    box.checked = chosen.includes(box.value);
+    box.disabled = box.checked && chosen.length === 1;
+  }
+  $('fields-reset').hidden = filters.fields === standard;
+}
+function chooseFields(fields) {
+  filters.fields = fields;
+  localStorage.setItem(FIELDS_KEY, fields);
+  showFields();
+  if (filters.q.trim()) search();
+}
+$('fields').append(...SEARCH_FIELDS.map(([value, text]) => make('label', {}, make('input', { type: 'checkbox', value }), text)));
+$('fields').addEventListener('change', () => chooseFields([...$('fields').querySelectorAll('input:checked')].map((box) => box.value).join()));
+$('fields-reset').addEventListener('click', () => chooseFields(standard));
+const saved = SEARCH_FIELDS.map(([key]) => key).filter((key) => (localStorage.getItem(FIELDS_KEY) ?? '').split(',').includes(key));
+if (saved.length) filters.fields = saved.join();
+showFields();
 $('archived').addEventListener('change', () => { filters.archived = $('archived').value; search(); });
 $('more').addEventListener('click', () => search(true));
 $('item-close').addEventListener('click', () => $('item').close());
