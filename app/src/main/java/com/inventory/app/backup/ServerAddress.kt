@@ -11,7 +11,7 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
-private val SCHEMES = setOf("https", "http", "ftps", "ftp")
+private val SCHEMES = setOf("https", "http", "ftps", "ftp", "smb")
 
 /** A folder on a server. [http] holds the same address with a scheme that OkHttp can read. */
 class ServerAddress(val scheme: String, val http: HttpUrl) {
@@ -37,7 +37,7 @@ fun parseServerAddress(text: String): ServerAddress {
         "Enter the address without a user name, ? or #"
     }
     require(url.pathSegments.none { it.any(Char::isISOControl) }) { "The address contains characters that are not allowed" }
-    return ServerAddress(scheme, url)
+    return ServerAddress(scheme, url).also { require(scheme != "smb" || it.path.isNotEmpty()) { "Add the name of the share, such as smb://nas/backups" } }
 }
 
 /** Android can only allow unencrypted connections everywhere or nowhere, so the limit to private networks is enforced here. */

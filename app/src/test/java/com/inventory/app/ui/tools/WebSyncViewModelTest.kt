@@ -59,7 +59,8 @@ class WebSyncViewModelTest {
 
     private suspend fun connect() {
         vm.connect("https://mirror.example", "SECRET")
-        await { it.settings.url != null && !it.running }
+        // This message comes last. The address shows up before the schedule is set.
+        await { it.settings.url != null && !it.running && it.message.orEmpty().startsWith("Connected") }
     }
 
     @Test fun `a tested mirror is saved and scheduled, and the token is not shown`() = runBlocking {

@@ -313,6 +313,10 @@ private enum class ServerKind(val label: String, val example: String, val help: 
         "FTP server", "ftps://nas.example.com/backups",
         "ftps:// encrypts the connection. ftp:// does not, and works only on a private network.",
     ),
+    SMB(
+        "Windows or NAS share (SMB)", "smb://192.168.1.10/share/folder",
+        "Works only on a private network. For a Windows domain, enter the user name as DOMAIN\\name.",
+    ),
 }
 
 /** [kind] is null when a saved server is edited. */

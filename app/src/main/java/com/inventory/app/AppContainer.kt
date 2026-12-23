@@ -21,6 +21,7 @@ import com.inventory.app.backup.BackupDestination
 import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.WebDavDestination
 import com.inventory.app.backup.FtpDestination
+import com.inventory.app.backup.SmbDestination
 import com.inventory.app.backup.parseServerAddress
 import com.inventory.app.backup.passwordKey
 import com.inventory.app.backup.FOLDER_ACCESS
@@ -85,6 +86,7 @@ class AppContainer(context: Context) {
             val address = parseServerAddress(target.address)
             when (address.scheme) {
                 "ftps", "ftp" -> FtpDestination(address, target.user, password.orEmpty())
+                "smb" -> SmbDestination(address, target.user, password.orEmpty())
                 else -> WebDavDestination(address.http, target.user, password.orEmpty(), appContext.cacheDir)
             }
         } else {
