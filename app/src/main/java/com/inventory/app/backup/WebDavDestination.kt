@@ -1,7 +1,6 @@
 package com.inventory.app.backup
 
 import android.util.Xml
-import com.inventory.app.sync.isPrivate
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -9,7 +8,6 @@ import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Credentials
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,25 +21,9 @@ import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.InterruptedIOException
 import java.io.OutputStream
-import java.net.InetAddress
 import java.net.Proxy
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.SSLPeerUnverifiedException
-
-/** Turns what the user typed into the address of a folder on a server. */
-fun parseServerUrl(text: String): HttpUrl {
-    val url = text.trim().trimEnd('/').toHttpUrlOrNull()
-    require(url != null) { "Enter a full address, such as https://cloud.example.com/backups" }
-    require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null) {
-        "Enter the address without a user name, ? or #"
-    }
-    return url
-}
 
 /** A folder on a WebDAV server. The ID of a file is its name, so an answer of the server cannot lead to another address. */
 class WebDavDestination(private val folder: HttpUrl, user: String, password: String, private val tempDir: File) : BackupDestination {
@@ -57,7 +39,7 @@ class WebDavDestination(private val folder: HttpUrl, user: String, password: Str
             } catch (e: XmlPullParserException) {
                 throw BackupServerException("This address does not answer like a WebDAV folder", cause = e)
             } catch (e: IOException) {
-                throw translated(e)
+                throw serverFailure(e)
             }
         }
     }
@@ -148,14 +130,11 @@ class WebDavDestination(private val folder: HttpUrl, user: String, password: Str
         throw failure(response.code)
     }
 
-    /** Android can only allow plain HTTP everywhere or nowhere, so the limit to private networks is enforced here. */
     private inline fun <T> guard(request: () -> T): T = try {
-        if (!folder.isHttps && !InetAddress.getAllByName(folder.host).all(::isPrivate)) {
-            throw BackupServerException("Plain HTTP works only on a private network. Use an https:// address.")
-        }
+        if (!folder.isHttps) requirePrivate(folder.host, "Plain HTTP works only on a private network. Use an https:// address.")
         request()
     } catch (e: IOException) {
-        throw translated(e)
+        throw serverFailure(e)
     }
 
     private companion object {
@@ -185,16 +164,6 @@ class WebDavDestination(private val folder: HttpUrl, user: String, password: Str
             413 -> BackupServerException("The server refused the size of the backup. Raise its limit, or the limit of its proxy.")
             507 -> BackupServerException("The server has no free space")
             else -> BackupServerException("The server failed (error $status)", temporary = status >= 500 || status == 429)
-        }
-
-        fun translated(e: IOException): IOException = when (e) {
-            is BackupServerException -> e
-            is SocketTimeoutException -> BackupServerException("The server did not answer in time", temporary = true, cause = e)
-            is InterruptedIOException -> throw InterruptedException()
-            is UnknownHostException -> BackupServerException("The server was not found. Check the address and the network.", temporary = true, cause = e)
-            is SSLHandshakeException, is SSLPeerUnverifiedException ->
-                BackupServerException("The certificate of the server is not trusted", cause = e)
-            else -> BackupServerException("The connection to the server failed", temporary = true, cause = e)
         }
     }
 }

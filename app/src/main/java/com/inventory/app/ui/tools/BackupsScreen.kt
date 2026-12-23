@@ -86,7 +86,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
     var chooseBackup by rememberSaveable { mutableStateOf(false) }
     // The ID of a new server while its form is open. The value stays the same when the form is tested again.
     var newServer by rememberSaveable { mutableStateOf<String?>(null) }
-    var newServerIsRclone by rememberSaveable { mutableStateOf(false) }
+    var newServerKind by rememberSaveable { mutableStateOf(ServerKind.WEBDAV) }
     var confirmRestore by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var movingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,7 +158,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             AddDestination(
                 enabled = !busy,
                 onFolder = { movingId = null; pickFolder.launch(null) },
-                onServer = { rclone -> newServerIsRclone = rclone; newServer = newBackupId() },
+                onServer = { kind -> newServerKind = kind; newServer = newBackupId() },
             )
             HorizontalDivider()
             SettingSwitch("Automatic backups", settings.enabled, settings.destinations.isNotEmpty()) { on ->
@@ -197,7 +197,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
     val server = newServer?.let { BackupTarget(it, "", "", unmeteredOnly = true) } ?: edited?.takeIf { it.isServer }
     if (server != null) {
         ServerDialog(
-            server, isNew = newServer != null, rclone = newServer != null && newServerIsRclone,
+            server, kind = newServerKind.takeIf { newServer != null },
             testing = state.server == ServerState.TESTING, error = state.serverError,
             onSave = viewModel::saveServer,
             onDismiss = { newServer = null; editing = null; viewModel.endServer() },
@@ -289,23 +289,37 @@ private fun DestinationRow(
 }
 
 @Composable
-private fun AddDestination(enabled: Boolean, onFolder: () -> Unit, onServer: (rclone: Boolean) -> Unit) {
+private fun AddDestination(enabled: Boolean, onFolder: () -> Unit, onServer: (ServerKind) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Add destination") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Folder on this phone") }, onClick = { open = false; onFolder() })
-            DropdownMenuItem(text = { Text("WebDAV server") }, onClick = { open = false; onServer(false) })
-            DropdownMenuItem(text = { Text("rclone") }, onClick = { open = false; onServer(true) })
+            ServerKind.entries.forEach { kind ->
+                DropdownMenuItem(text = { Text(kind.label) }, onClick = { open = false; onServer(kind) })
+            }
         }
     }
 }
 
+private enum class ServerKind(val label: String, val example: String, val help: String?, val command: String? = null) {
+    WEBDAV("WebDAV server", "https://cloud.example.com/backups", null),
+    RCLONE(
+        "rclone", "http://192.168.1.10:8080",
+        "Run this on a computer that has rclone, with your own names and password. It must be on during backups.",
+        "rclone serve webdav remote:backups --addr :8080 --user NAME --pass PASSWORD",
+    ),
+    FTP(
+        "FTP server", "ftps://nas.example.com/backups",
+        "ftps:// encrypts the connection. ftp:// does not, and works only on a private network.",
+    ),
+}
+
+/** [kind] is null when a saved server is edited. */
 @Composable
 private fun ServerDialog(
     target: BackupTarget,
-    isNew: Boolean,
-    rclone: Boolean,
+    kind: ServerKind?,
     testing: Boolean,
     error: String?,
     onSave: (BackupTarget, String) -> Unit,
@@ -324,25 +338,20 @@ private fun ServerDialog(
         // A tap next to the form must not throw away what was typed.
         properties = DialogProperties(dismissOnClickOutside = false, decorFitsSystemWindows = false),
         onDismissRequest = onDismiss,
-        title = { Text(if (!isNew) "Edit destination" else if (rclone) "Add rclone" else "Add WebDAV server") },
+        title = { Text(if (kind == null) "Edit destination" else "Add ${kind.label}") },
         text = {
             Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rclone) {
-                    Text("Run this on a computer that has rclone, with your own names and password. It must be on during backups.")
-                    SelectionContainer {
-                        Text(
-                            "rclone serve webdav remote:backups --addr :8080 --user NAME --pass PASSWORD",
-                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                kind?.help?.let { Text(it) }
+                kind?.command?.let {
+                    SelectionContainer { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 }
                 OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true, enabled = !testing,
-                    placeholder = { Text(if (rclone) "http://192.168.1.10:8080" else "https://cloud.example.com/backups") },
+                    placeholder = { Text(kind?.example.orEmpty()) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, enabled = !testing,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
-                OutlinedTextField(password, { password = it }, label = { Text(if (isNew) "Password" else "New password") }, singleLine = true,
-                    enabled = !testing, supportingText = if (isNew) null else { { Text("Leave empty to keep the saved one") } },
+                OutlinedTextField(password, { password = it }, label = { Text(if (kind != null) "Password" else "New password") }, singleLine = true,
+                    enabled = !testing, supportingText = if (kind != null) null else { { Text("Leave empty to keep the saved one") } },
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, enabled = !testing)
                 SettingSwitch("Only on unmetered Wi-Fi", unmeteredOnly, enabled = !testing) { unmeteredOnly = it }
