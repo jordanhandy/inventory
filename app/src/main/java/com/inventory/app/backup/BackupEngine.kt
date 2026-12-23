@@ -26,6 +26,9 @@ interface BackupEngine {
     suspend fun export(passphrase: CharArray?, sink: suspend (BackupManifest, suspend (OutputStream) -> Unit) -> Unit): BackupManifest
     suspend fun verify(input: InputStream, passphrase: CharArray?): BackupManifest
     suspend fun restore(input: InputStream, passphrase: CharArray?): BackupManifest
+
+    /** Replaces the inventory with the database that [build] writes to the given file, with the same checks as [restore]. */
+    suspend fun restoreDatabase(build: suspend (File) -> Unit, beforeCommit: suspend () -> Unit)
 }
 
 class LocalBackupEngine(
@@ -85,7 +88,7 @@ class LocalBackupEngine(
             readArchive(input, passphrase, onManifest = ::requireSpace) { name -> File(staging, name) }
         }
         val database = File(staging, DATABASE_NAME)
-        try {
+        replacing {
             snapshots.validate(database)
             for (name in manifest.entries.keys - DATABASE_NAME) {
                 val file = File(staging, name)
@@ -93,11 +96,23 @@ class LocalBackupEngine(
                 file.delete()
             }
             snapshots.replaceWith(database)
+        }
+        manifest
+    }
+
+    override suspend fun restoreDatabase(build: suspend (File) -> Unit, beforeCommit: suspend () -> Unit) = exclusive { staging ->
+        val database = File(staging, DATABASE_NAME)
+        build(database)
+        replacing { snapshots.replaceWith(database, beforeCommit) }
+    }
+
+    private suspend fun replacing(block: suspend () -> Unit) {
+        try {
+            block()
         } catch (e: InvalidSnapshotException) {
             throw BackupException(BackupException.Reason.DAMAGED, e.message ?: "Backup database is damaged", e)
         }
         scope.launch { tidyMedia() }
-        manifest
     }
 
     private fun requireSpace(manifest: BackupManifest) {

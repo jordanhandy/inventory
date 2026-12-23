@@ -2,6 +2,7 @@ package com.inventory.app.backup
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -34,6 +35,7 @@ class FakeBackupEngine : BackupEngine {
         restored = input.readBytes()
         return manifest
     }
+    override suspend fun restoreDatabase(build: suspend (File) -> Unit, beforeCommit: suspend () -> Unit) = error("not used")
 }
 
 class FakeDestination(val canRename: Boolean = true) : BackupDestination {

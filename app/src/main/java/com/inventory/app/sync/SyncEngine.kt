@@ -1,0 +1,124 @@
+package com.inventory.app.sync
+
+import com.inventory.app.backup.SecretStore
+import com.inventory.app.backup.toBackupEntry
+import com.inventory.app.model.MediaBlobStore
+import com.inventory.app.sync.SyncException.Reason
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.URL
+
+/** Everything that talks to the mirror or changes its settings goes through here, one at a time. */
+class SyncEngine(
+    private val source: SyncSource,
+    private val settings: SyncSettingsStore,
+    private val secrets: SecretStore,
+    private val blobStore: MediaBlobStore,
+    private val recovery: MirrorRecovery,
+    private val open: (URL, String) -> Mirror = { url, token -> MirrorClient(url, token) },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+    private val busy = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = busy.asStateFlow()
+
+    /** Saves the address and token once the mirror has accepted them. A blank [token] keeps the saved one. */
+    suspend fun connect(address: String, token: String): MirrorHealth = exclusive {
+        val url = parseMirrorUrl(address)
+        val secret = token.trim().ifEmpty { secrets.get(SYNC_TOKEN).orEmpty() }
+        // Other characters cannot be sent, and the error of the platform would repeat the token.
+        require(secret.isNotEmpty() && secret.all { it in '!'..'~' }) { "Enter the sync token of the mirror" }
+        val health = open(url, secret).health()
+        secrets.put(SYNC_TOKEN, secret)
+        settings.save(settings.settings().copy(url = url.toString()))
+        health
+    }
+
+    /** Leaves the data on the mirror alone. */
+    suspend fun disconnect() = exclusive {
+        secrets.put(SYNC_TOKEN, null)
+        settings.clear()
+    }
+
+    /** With [replaceMirror], the phone wins over whatever the mirror holds. Only the user may decide that. */
+    suspend fun sync(replaceMirror: Boolean = false): SyncResult = recorded { push(it, replaceMirror) }
+
+    /** Replaces the inventory on this phone. Returns the number of files that the mirror did not have. */
+    suspend fun recover(): Int =
+        recorded { SyncResult(clock(), success = true, skippedFiles = recovery.recover(it), version = source.state().version) }.skippedFiles
+
+    private suspend fun push(mirror: Mirror, replaceMirror: Boolean): SyncResult {
+        val there = mirror.health()
+        val here = source.state()
+        val replaces = there.inventoryId?.takeIf { replaceMirror || it != here.inventoryId }
+        if (replaces != null && !replaceMirror && replaces != settings.mirrorId()) {
+            throw SyncException(Reason.CONFLICT, "The mirror holds another inventory")
+        }
+        if (replaces == null && there.inventoryId != null && there.version > here.version) {
+            throw SyncException(Reason.CONFLICT, "The mirror holds a newer copy of this inventory")
+        }
+        val base = if (there.inventoryId == null || replaces != null) 0L else there.version
+        val delta = source.changesSince(base).copy(replaces = replaces)
+        if (delta.inventoryId != here.inventoryId) throw SyncException(Reason.BUSY, "The inventory was restored during the sync")
+
+        val missing = mirror.sendDelta(delta)
+        settings.setMirrorId(delta.inventoryId)
+        var uploaded = 0
+        var skipped = 0
+        for (sha256 in missing) if (upload(mirror, sha256)) uploaded++ else skipped++
+        return SyncResult(clock(), success = true, version = delta.version, uploadedFiles = uploaded, skippedFiles = skipped)
+    }
+
+    /** One bad file must not stop the others. */
+    private suspend fun upload(mirror: Mirror, sha256: String): Boolean {
+        try {
+            val file = blobStore.fileFor(sha256)
+            if (!file.isFile || runInterruptible { file.toBackupEntry() }.sha256 != sha256) return false
+            mirror.upload(sha256, file)
+            return true
+        } catch (_: IllegalArgumentException) { // Not a SHA-256.
+            return false
+        } catch (_: IOException) { // The phone could not read it. Network errors are SyncExceptions.
+            return false
+        } catch (e: SyncException) {
+            if (e.reason == Reason.TOO_LARGE) return false
+            throw e
+        }
+    }
+
+    private suspend fun recorded(block: suspend (Mirror) -> SyncResult): SyncResult = exclusive {
+        val url = settings.settings().url
+        val token = secrets.get(SYNC_TOKEN)
+        if (url == null || token == null) throw SyncException(Reason.NOT_CONFIGURED, "Enter the address and token of the mirror first")
+        try {
+            block(open(parseMirrorUrl(url), token)).also { settings.record(it) }
+        } catch (e: Exception) {
+            // Other messages can contain private data.
+            val error = e as? SyncException ?: SyncException(Reason.FAILED, "The sync failed", e)
+            val message = if (e is CancellationException) "The sync was stopped before it finished" else error.message
+            withContext(NonCancellable) {
+                settings.record(SyncResult(clock(), success = false, error = message, conflict = error.reason == Reason.CONFLICT))
+            }
+            throw if (e is CancellationException) e else error
+        }
+    }
+
+    private suspend fun <T> exclusive(block: suspend () -> T): T {
+        if (!mutex.tryLock()) throw SyncException(Reason.BUSY, "A sync is already running")
+        busy.value = true
+        try {
+            return withContext(Dispatchers.IO) { block() }
+        } finally {
+            busy.value = false
+            mutex.unlock()
+        }
+    }
+}

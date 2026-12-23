@@ -1,5 +1,6 @@
 package com.inventory.app.sync
 
+import com.inventory.app.model.InsufficientStorageException
 import com.inventory.app.sync.SyncException.Reason
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -116,6 +117,11 @@ class MirrorClientTest {
         assertEquals(3, client.export().version)
         assertEquals(5, client.download("aa") { it.readBytes().size })
         assertNull(client.download("bb") { it.readBytes().size })
+    }
+
+    @Test fun `a full phone is not reported as a network problem`() = withServer(handler = { respondBytes(ByteArray(5)) }) { client ->
+        val e = runCatching { client.download("aa") { throw InsufficientStorageException("full") } }.exceptionOrNull()
+        assertTrue("$e", e is InsufficientStorageException)
     }
 
     @Test fun `a mirror below a path works`() = runBlocking {

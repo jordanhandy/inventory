@@ -1,5 +1,6 @@
 package com.inventory.app.sync
 
+import com.inventory.app.model.InsufficientStorageException
 import com.inventory.app.sync.SyncException.Reason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -33,7 +34,7 @@ interface Mirror {
     suspend fun export(): MirrorExport
 
     /** Returns null if the mirror does not have the file. */
-    suspend fun <T : Any> download(sha256: String, consume: (InputStream) -> T): T?
+    suspend fun <T : Any> download(sha256: String, consume: suspend (InputStream) -> T): T?
 }
 
 internal fun mirrorProof(token: String, nonce: String): String =
@@ -61,8 +62,8 @@ class MirrorClient(private val base: URL, private val token: String, private val
 
     override suspend fun export() = call("GET", "/export") { it.read(MirrorExport.serializer()) }
 
-    override suspend fun <T : Any> download(sha256: String, consume: (InputStream) -> T): T? = try {
-        call("GET", "/blobs/$sha256") { it.inputStream.use(consume) }
+    override suspend fun <T : Any> download(sha256: String, consume: suspend (InputStream) -> T): T? = try {
+        call("GET", "/blobs/$sha256") { connection -> connection.inputStream.use { consume(it) } }
     } catch (_: MissingException) {
         null
     }
@@ -70,7 +71,7 @@ class MirrorClient(private val base: URL, private val token: String, private val
     private class MissingException : IOException()
 
     /** The token goes only to a server that has proved that it knows it. On another network, the address may be a stranger's. */
-    private suspend fun <T> call(method: String, path: String, write: HttpURLConnection.() -> Unit = {}, read: (HttpURLConnection) -> T): T {
+    private suspend fun <T> call(method: String, path: String, write: HttpURLConnection.() -> Unit = {}, read: suspend (HttpURLConnection) -> T): T {
         lock.withLock {
             if (!checked) sayHello()
             checked = true
@@ -96,7 +97,7 @@ class MirrorClient(private val base: URL, private val token: String, private val
         }
     }
 
-    private suspend fun <T> request(method: String, path: String, write: HttpURLConnection.() -> Unit = {}, read: (HttpURLConnection) -> T): T =
+    private suspend fun <T> request(method: String, path: String, write: HttpURLConnection.() -> Unit = {}, read: suspend (HttpURLConnection) -> T): T =
         withContext(Dispatchers.IO) {
             requireAllowed(base)
             val connection = URL("$base/sync/v1$path").openConnection() as HttpURLConnection
@@ -112,6 +113,8 @@ class MirrorClient(private val base: URL, private val token: String, private val
                     connection.write()
                     read(connection)
                 } catch (e: MissingException) {
+                    throw e
+                } catch (e: InsufficientStorageException) { // From the reader, not from the network.
                     throw e
                 } catch (e: SerializationException) {
                     throw SyncException(Reason.FAILED, "The mirror gave an answer that this app does not understand", e)
