@@ -51,7 +51,7 @@ Redaction happens in one shared query engine. The OpenRouter provider accepts on
 
 **Model manager:** imports a file through the system picker, checks free storage, shows its SHA-256 and compares it with one the user supplies, and stores it in `filesDir/models/`. It checks available memory before loading. Models can be deleted and are excluded from backups.
 
-**Open risk, ML Kit diagnostics:** the ML Kit package depends on Google's data transport libraries, which can send usage diagnostics. Issue #19 requires zero network calls during inference. The plan is to disable that transport in the manifest and confirm it with a traffic check on a supported phone. Until confirmed, Gemini Nano is labelled "On-device, Google may collect usage diagnostics" rather than "Offline".
+**Open risk, ML Kit diagnostics:** the ML Kit package depends on Google's data transport libraries, which can send usage diagnostics. Issue #19 requires zero network calls during inference. The plan is to disable that transport in the manifest and confirm it with a traffic check on a supported phone. The user accepts Nano on the condition that only diagnostic data can leave the device. If the check shows inventory text or prompts leaving, Nano is dropped. Until confirmed, Gemini Nano is labelled "On-device, Google may collect usage diagnostics" rather than "Offline".
 
 **To confirm on a phone:** whether Gemini Nano works for LAN requests while the app is in the background. If not, the web UI shows a clear error.
 

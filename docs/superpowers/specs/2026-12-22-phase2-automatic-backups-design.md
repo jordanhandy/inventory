@@ -1,7 +1,7 @@
 # Phase 2 Design: Automatic Backups
 
 **Issues:** #11, #13, #15 (Milestone 2)
-**Status:** Draft for review
+**Status:** Approved 2026-12-22
 
 ## Goal
 
@@ -54,7 +54,7 @@ A failure before step 7 commits leaves the inventory unchanged. One mutex preven
 - Settings live in `sync_meta` under `backup.*`: enabled, daily or weekly, charging-only, unmetered-only, retention count (default 5), folder URI, and last result.
 - The passphrase is encrypted with an Android Keystore key and held in private preferences. It never leaves the device, so the UI warns that a lost passphrase means an unreadable backup.
 - `AutomaticBackupWorker` writes a `.partial` file, reads it back to verify it, then renames it. Only then does it prune.
-- Pruning touches only files named `inventory-auto-<timestamp>` with one of the two extensions. Manual backups and other files are never deleted.
+- Pruning touches only files named `inventory-auto-<install tag>-<timestamp>` with one of the two extensions. The random tag keeps two phones that share a folder from deleting each other's backups. Manual backups and other files are never deleted.
 - Failures are recorded and raise a notification. A revoked folder permission or a bad passphrase is not retried; I/O errors back off and retry.
 
 **Known limit:** Android normally stops background work after about 10 minutes. The worker asks for foreground execution, but Android may refuse when the app is in the background. Very large media libraries can therefore time out. That is reported as a failure and the partial file is removed. Incremental backup would be the fix and is out of scope.
