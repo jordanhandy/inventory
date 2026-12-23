@@ -23,7 +23,7 @@ import com.inventory.app.backup.backupErrorMessage
 import com.inventory.app.backup.check
 import com.inventory.app.backup.folderName
 import com.inventory.app.backup.newBackupId
-import com.inventory.app.backup.parseServerUrl
+import com.inventory.app.backup.parseServerAddress
 import com.inventory.app.backup.passwordKey
 import com.inventory.app.backup.savedBackups
 import kotlinx.coroutines.CancellationException
@@ -118,12 +118,12 @@ class BackupsViewModel(
         _uiState.update { it.copy(server = ServerState.TESTING, serverError = null) }
         serverTest = viewModelScope.launch {
             try {
-                val url = parseServerUrl(target.address)
-                val next = target.copy(name = target.name.ifBlank { url.host }, address = url.toString().removeSuffix("/"))
+                val address = parseServerAddress(target.address)
+                val next = target.copy(name = target.name.ifBlank { address.host }, address = address.toString())
                 val others = store.settings().destinations
                 require(others.none { it.id != next.id && it.address == next.address }) { DUPLICATE }
-                val old = others.find { it.id == next.id }?.let { parseServerUrl(it.address) }
-                val sameServer = old != null && old.scheme == url.scheme && old.host == url.host && old.port == url.port
+                val old = others.find { it.id == next.id }?.let { parseServerAddress(it.address) }
+                val sameServer = old != null && old.sameServer(address)
                 require(old == null || sameServer || password.isNotEmpty() || next.user.isEmpty()) {
                     "Enter the password again, because the server is another one now"
                 }

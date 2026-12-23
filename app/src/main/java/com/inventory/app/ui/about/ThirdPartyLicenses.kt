@@ -20,6 +20,7 @@ private fun apache(name: String, vararg groups: String) = ThirdParty(name, APACH
 val THIRD_PARTY: List<ThirdParty> = listOf(
     apache("Accompanist", "com.google.accompanist"),
     apache("AndroidX and Jetpack Compose", "androidx"),
+    apache("Apache Commons Net", "commons-net"),
     apache("AutoValue annotations", "com.google.auto.value"),
     apache("Coil", "io.coil-kt"),
     apache("Error Prone annotations", "com.google.errorprone"),

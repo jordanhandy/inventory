@@ -138,6 +138,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
+    implementation(libs.commons.net)
     implementation(libs.zxing.core)
     implementation(libs.androidx.work.runtime)
     implementation(libs.litertlm.android)
@@ -150,5 +151,6 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.sqlite.jdbc)
+    testImplementation(libs.ftpserver.core)
     testImplementation(libs.androidx.work.testing)
 }

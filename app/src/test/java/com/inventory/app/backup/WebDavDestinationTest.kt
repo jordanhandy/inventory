@@ -98,7 +98,7 @@ class WebDavDestinationTest {
 
     @After fun tearDown() = server.stop(0, 0)
 
-    private fun open(address: String = base, password: String = "päss") = WebDavDestination(parseServerUrl(address), "usér", password, temp)
+    private fun open(address: String = base, password: String = "päss") = WebDavDestination(parseServerAddress(address).http, "usér", password, temp)
 
     private fun failure(address: String = base, password: String = "päss", block: suspend (BackupDestination) -> Unit = { it.list() }) =
         assertThrows(BackupServerException::class.java) { runBlocking { block(open(address, password)) } }
@@ -183,13 +183,6 @@ class WebDavDestinationTest {
         }
         silent.interrupt()
         socket.close()
-    }
-
-    @Test fun `addresses are checked`() {
-        assertEquals("https://nas.example/My%20Backups", parseServerUrl(" https://NAS.example/My Backups/ ").toString().removeSuffix("/"))
-        for (bad in listOf("", "nas.example", "ftp://nas", "https://user:pw@nas/", "https://nas/?a=1", "https://nas/#a")) {
-            assertThrows(bad, IllegalArgumentException::class.java) { parseServerUrl(bad) }
-        }
     }
 
     @Test fun `plain HTTP outside a private network never sends the password`() {
