@@ -141,6 +141,7 @@ class LanWebUiAssetTest {
             assertTrue("Missing sessions view", lower.contains("view-sessions"))
             assertTrue("Missing passphrase check", lower.contains("backup-export-pass-repeat"))
             assertTrue("Missing backups view", lower.contains("view-backups"))
+            assertTrue("Missing web sync panel", lower.contains("sync-now-btn"))
             assertTrue("Missing Ask AI view", lower.contains("view-ask"))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing api.js script", html.contains("/api.js"))

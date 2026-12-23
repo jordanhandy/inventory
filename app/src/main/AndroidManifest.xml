@@ -17,12 +17,14 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Plain HTTP is needed for a mirror at home. sync/MirrorAddress.kt limits it to private addresses. -->
     <application
         android:name=".InventoryApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Inventory">
+        android:theme="@style/Theme.Inventory"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

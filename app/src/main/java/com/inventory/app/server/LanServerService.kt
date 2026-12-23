@@ -60,6 +60,7 @@ data class LanServerDependencies(
     val clock: () -> Long = System::currentTimeMillis,
     val backups: LanBackups? = null,
     val ai: AiQueryEngine? = null,
+    val sync: LanSync? = null,
 )
 
 data class LanAddress(
@@ -234,6 +235,7 @@ class LanServerService : Service() {
                 clock = deps.clock,
                 backups = deps.backups,
                 ai = deps.ai,
+                sync = deps.sync,
             )
         }.start(wait = false)
 

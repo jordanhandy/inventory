@@ -212,6 +212,14 @@
       return request('/backups/status');
     },
 
+    getSyncStatus() {
+      return request('/sync/status');
+    },
+
+    syncNow() {
+      return request('/sync/now', { method: 'POST' });
+    },
+
     restoreBackup(file, passphrase) {
       const fd = new FormData();
       fd.append('confirm', 'true');

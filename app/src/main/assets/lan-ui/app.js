@@ -1988,6 +1988,7 @@
 
   async function refreshBackups() {
     showAlert($('backups-error'), '');
+    refreshSync();
     try {
       const s = await api.getBackupStatus();
       $('backup-schedule').textContent = s.enabled
@@ -1998,6 +1999,42 @@
         : new Date(last.at).toLocaleString() + (last.success ? ': succeeded, ' + formatBytes(last.sizeBytes || 0) + missingFilesText(last.missingFiles) : ': failed. ' + (last.error || ''));
     } catch (err) {
       showAlert($('backups-error'), err?.message || 'Failed to load backup status.');
+    }
+  }
+
+  let syncTimer = 0;
+
+  function showSync(s) {
+    const last = s.last;
+    $('sync-host').textContent = s.configured ? 'Copies to ' + s.host + ' every 6 hours.' : 'Not set up.';
+    $('sync-last').textContent = s.running ? 'Syncing…'
+      : !last ? (s.configured ? 'No sync has run yet.' : '')
+      : new Date(last.at).toLocaleString() + (last.success
+        ? ': succeeded' + (last.skippedFiles ? ', but ' + last.skippedFiles + ' media files were left out.' : '.')
+        : ': failed. ' + (last.error || ''));
+    $('sync-now-btn').hidden = !s.configured;
+    $('sync-now-btn').disabled = s.running;
+    clearTimeout(syncTimer);
+    if (s.running) syncTimer = setTimeout(() => { if (state.authenticated && state.activeView === 'backups') refreshSync(); }, 2000);
+  }
+
+  async function refreshSync() {
+    try {
+      showSync(await api.getSyncStatus());
+    } catch (err) {
+      $('sync-now-btn').disabled = false;
+      showAlert($('backups-error'), err?.message || 'Failed to load the mirror status.');
+    }
+  }
+
+  async function syncNow() {
+    showAlert($('backups-error'), '');
+    $('sync-now-btn').disabled = true;
+    try {
+      showSync(await api.syncNow());
+    } catch (err) {
+      await refreshSync();
+      showAlert($('backups-error'), err?.message || 'The sync could not start.');
     }
   }
 
@@ -2343,6 +2380,7 @@
     $('ask-clear-btn').addEventListener('click', clearAsk);
     $('backup-export-form').addEventListener('submit', checkExportPassphrase);
     $('backup-restore-form').addEventListener('submit', restoreBackup);
+    $('sync-now-btn').addEventListener('click', syncNow);
     $('backup-export-frame').addEventListener('load', showExportError);
 
     // Storage & sessions

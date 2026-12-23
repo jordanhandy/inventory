@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 
 class InvalidSnapshotException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
@@ -25,7 +26,7 @@ class InventorySnapshotStore(private val context: Context, private val db: Inven
         SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READWRITE).use { copy ->
             copy.rawQuery("PRAGMA secure_delete = ON", null).use { it.moveToFirst() }
             copy.execSQL("DELETE FROM server_tokens")
-            copy.execSQL("DELETE FROM sync_meta WHERE `key` LIKE 'backup.%' OR `key` LIKE 'ai.%'")
+            copy.execSQL("DELETE FROM sync_meta WHERE `key` LIKE 'backup.%' OR `key` LIKE 'ai.%' OR `key` LIKE 'sync.%'")
             // VACUUM may renumber items.rowid, which the external-content FTS index points at.
             copy.execSQL("INSERT INTO items_fts(items_fts) VALUES('rebuild')")
         }
@@ -54,6 +55,7 @@ class InventorySnapshotStore(private val context: Context, private val db: Inven
                 copy(from::itemLabels, dao::insertItemLabels)
                 copy(from::attachments, dao::insertAttachments)
                 db.syncMetaDao().put(SyncMetaEntity(KEY_SYNC_VERSION, version.toString()))
+                db.syncMetaDao().put(SyncMetaEntity(KEY_INVENTORY_ID, UUID.randomUUID().toString()))
                 beforeCommit()
             }
         } catch (e: IllegalStateException) {
