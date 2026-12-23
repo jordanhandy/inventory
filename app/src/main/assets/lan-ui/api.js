@@ -196,6 +196,18 @@
       return request('/labels/' + enc(id), { method: 'DELETE' });
     },
 
+    getBackupStatus() {
+      return request('/backups/status');
+    },
+
+    restoreBackup(file, passphrase) {
+      const fd = new FormData();
+      fd.append('confirm', 'true');
+      fd.append('passphrase', passphrase || '');
+      fd.append('file', file, file.name);
+      return request('/backups/restore', { method: 'POST', body: fd });
+    },
+
     previewHomeboxImport(file) {
       const fd = new FormData();
       fd.append('file', file, file.name);

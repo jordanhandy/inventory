@@ -898,4 +898,31 @@ class LanServerApiTest {
             assertEquals(HttpStatusCode.Created, photo2.status)
             assertEquals(false, json.parseToJsonElement(photo2.bodyAsText()).jsonObject["isPrimary"]!!.jsonPrimitive.boolean)
         }
+
+    @Test
+    fun `attachments over 50 MiB upload successfully`() =
+        testServer {
+            val (token, _) = pairClient()
+            repository.upsertItem(com.inventory.app.model.Item(id = "big", name = "Big", createdAt = now, updatedAt = now))
+            val size = 51 * 1024 * 1024
+            val response = client.post("/api/v1/items/big/attachments") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append(
+                                "file",
+                                ByteArray(size),
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "video/mp4")
+                                    append(HttpHeaders.ContentDisposition, """filename="long.mp4"""")
+                                },
+                            )
+                        },
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(size.toLong(), repository.listAttachmentsForItem("big").single().sizeBytes)
+        }
 }
