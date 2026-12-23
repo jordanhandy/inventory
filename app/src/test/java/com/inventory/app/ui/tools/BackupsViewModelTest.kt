@@ -6,10 +6,13 @@ import com.inventory.app.backup.BACKUP_PASSPHRASE
 import com.inventory.app.backup.BackupException
 import com.inventory.app.backup.BackupRunner
 import com.inventory.app.backup.BackupSettings
+import com.inventory.app.backup.BackupServerException
 import com.inventory.app.backup.BackupSettingsStore
+import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.FakeBackupEngine
 import com.inventory.app.backup.FakeDestination
 import com.inventory.app.backup.FakeSecretStore
+import com.inventory.app.backup.passwordKey
 import com.inventory.app.data.InventoryDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,13 +46,20 @@ class BackupsViewModelTest {
     private val scheduled = mutableListOf<BackupSettings>()
     private val cancelled = mutableListOf<String>()
     private val released = mutableListOf<String>()
+    private val opened = mutableListOf<Pair<String, String?>>()
+    private var serverFailure: Exception? = null
+    private val nas = FakeDestination()
     private lateinit var vm: BackupsViewModel
 
     @Before fun setUp() {
         Dispatchers.setMain(Dispatchers.Unconfined)
         db = InventoryDatabase.inMemory(ApplicationProvider.getApplicationContext())
         store = BackupSettingsStore(db.syncMetaDao())
-        vm = BackupsViewModel(store, BackupRunner(engine, store, secrets, { if (it.name == "Bad") throw IOException("gone") else FakeDestination() }), engine, secrets, scheduled::add, cancelled::add, released::add)
+        vm = BackupsViewModel(store, BackupRunner(engine, store, secrets, { if (it.name == "Bad") throw IOException("gone") else FakeDestination() }), engine, secrets, scheduled::add, cancelled::add, released::add) { target, password ->
+            opened += target.address to password
+            serverFailure?.let { throw it }
+            nas
+        }
     }
 
     @After fun tearDown() {
@@ -149,13 +159,68 @@ class BackupsViewModelTest {
         await { it.loaded }
         add("One", "Two")
         val one = vm.uiState.value.settings.destinations.first()
-        vm.editTarget(one.copy(folderUri = "content://Two"))
+        vm.editTarget(one.copy(address = "content://Two"))
         await { it.message != null }
         assertTrue(released.isEmpty())
-        vm.editTarget(one.copy(folderUri = "content://Three"))
-        await { s -> s.settings.destinations.any { it.folderUri == "content://Three" } }
+        vm.editTarget(one.copy(address = "content://Three"))
+        await { s -> s.settings.destinations.any { it.address == "content://Three" } }
         assertEquals(listOf("content://One"), released)
         assertTrue(cancelled.isEmpty())
+    }
+
+    private suspend fun saveNas(address: String = "https://nas.example/b/", password: String = "pw", id: String = "n"): BackupsUiState {
+        vm.saveServer(BackupTarget(id, "NAS", address, user = "me"), password)
+        return await { it.server != ServerState.TESTING }
+    }
+
+    @Test fun `a server is tested, then saved with its password outside the settings`() = runTest {
+        await { it.loaded }
+        assertEquals(ServerState.SAVED, saveNas().server)
+        assertEquals(BackupTarget("n", "NAS", "https://nas.example/b", user = "me"), store.settings().destinations.single())
+        assertEquals("pw", secrets.get(passwordKey("n")))
+        assertFalse(db.syncMetaDao().getValue("backup.settings")!!.contains("pw"))
+        assertTrue(nas.files.isEmpty())
+        vm.removeTarget("n")
+        await { it.settings.destinations.isEmpty() }
+        assertEquals(null, secrets.get(passwordKey("n")))
+    }
+
+    @Test fun `a server that fails the test is not saved`() = runTest {
+        await { it.loaded }
+        serverFailure = BackupServerException("The server refused the user name or password")
+        val state = saveNas()
+        assertEquals(ServerState.EDITING, state.server)
+        assertEquals("The server refused the user name or password", state.serverError)
+        assertTrue(store.settings().destinations.isEmpty() && secrets.values.isEmpty())
+        assertTrue(saveNas("nas.example").serverError!!.startsWith("Enter a full address"))
+    }
+
+    @Test fun `a saved password is kept, but never sent to another server`() = runTest {
+        await { it.loaded }
+        saveNas()
+        assertEquals(ServerState.SAVED, saveNas("https://nas.example/other", "").server)
+        assertEquals("https://nas.example/other" to "pw", opened.last())
+        val before = opened.size
+        for (other in listOf("https://evil.example/b", "http://nas.example/other", "https://nas.example:8443/other")) {
+            assertTrue(saveNas(other, "").serverError!!.startsWith("Enter the password again"))
+        }
+        assertEquals(before, opened.size)
+        assertTrue(saveNas("https://nas.example/other", "x", id = "second").serverError!!.contains("already a destination"))
+    }
+
+    @Test fun `backups of a destination can be listed and restored`() = runTest {
+        await { it.loaded }
+        saveNas()
+        nas.files["inventory-auto-aaaaaa-20260101-000000.zip"] = byteArrayOf(7)
+        nas.files["other.txt"] = byteArrayOf(8)
+        vm.listBackups("n")
+        val file = await { it.saved != null }.saved!!.single().file
+        vm.restore(vm.savedBackup("n", file.id), null)
+        await { it.restore == RestoreState.DONE }
+        assertEquals(listOf<Byte>(7), engine.restored!!.toList())
+        serverFailure = BackupServerException("The server was not found")
+        vm.listBackups("n")
+        assertEquals("The server was not found", await { it.savedError != null }.savedError)
     }
 
     @Test fun `editing keeps the other destinations`() = runTest {

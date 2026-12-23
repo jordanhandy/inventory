@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.SecureRandom
 
 const val FOLDER_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
@@ -15,12 +16,35 @@ class BackupFile(val id: String, val name: String)
 interface BackupDestination {
     fun list(): List<BackupFile>
     fun create(name: String): BackupFile
-    fun output(file: BackupFile): OutputStream
+
+    /** Stores what [block] writes. If [block] fails, the file is incomplete or missing. */
+    suspend fun write(file: BackupFile, block: suspend (OutputStream) -> Unit)
     fun input(file: BackupFile): InputStream
 
     /** Returns null when the provider cannot rename. */
     fun rename(file: BackupFile, name: String): BackupFile?
     fun delete(file: BackupFile)
+}
+
+/** Its message is shown to the user, so it must not contain a password or an address. */
+class BackupServerException(message: String, val temporary: Boolean = false, cause: Throwable? = null) : IOException(message, cause)
+
+/** Does everything a backup needs with a small file, so a wrong setting shows up now and not at night. */
+suspend fun BackupDestination.check() {
+    val content = ByteArray(32).also(SecureRandom()::nextBytes)
+    val name = "inventory-test-${newBackupId()}"
+    var file = create(name)
+    try {
+        write(file) { it.write(content) }
+        if (list().none { it.name == name } || !input(file).use { it.readBytes() }.contentEquals(content)) {
+            throw BackupServerException("The server did not return the test file as it was sent")
+        }
+        rename(file, "$name-2")?.let { file = it }
+    } catch (e: Exception) {
+        runCatching { delete(file) }
+        throw e
+    }
+    delete(file)
 }
 
 class SafBackupDestination(private val resolver: ContentResolver, private val tree: Uri) : BackupDestination {
@@ -49,8 +73,8 @@ class SafBackupDestination(private val resolver: ContentResolver, private val tr
         return BackupFile(doc.toString(), name)
     }
 
-    override fun output(file: BackupFile): OutputStream =
-        resolver.openOutputStream(uri(file), "w") ?: throw IOException("Could not write to the backup folder")
+    override suspend fun write(file: BackupFile, block: suspend (OutputStream) -> Unit) =
+        (resolver.openOutputStream(uri(file), "w") ?: throw IOException("Could not write to the backup folder")).use { block(it) }
 
     override fun input(file: BackupFile): InputStream =
         resolver.openInputStream(uri(file)) ?: throw IOException("Could not read from the backup folder")

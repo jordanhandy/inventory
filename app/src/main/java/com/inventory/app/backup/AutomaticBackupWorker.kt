@@ -40,7 +40,13 @@ internal fun backupRequest(settings: BackupSettings, target: BackupTarget): Peri
     if (!settings.enabled) return null
     val constraints = Constraints.Builder()
         .setRequiresCharging(settings.chargingOnly)
-        .setRequiredNetworkType(if (target.unmeteredOnly) NetworkType.UNMETERED else NetworkType.NOT_REQUIRED)
+        .setRequiredNetworkType(
+            when {
+                target.unmeteredOnly -> NetworkType.UNMETERED
+                target.isServer -> NetworkType.CONNECTED
+                else -> NetworkType.NOT_REQUIRED
+            },
+        )
         .build()
     return PeriodicWorkRequestBuilder<AutomaticBackupWorker>(settings.frequency.days, TimeUnit.DAYS)
         .setConstraints(constraints)
@@ -69,6 +75,7 @@ class BackupScheduler(private val context: Context) {
 
 internal fun shouldRetry(error: Exception, attempt: Int): Boolean = attempt < 2 && when (error) {
     is BackupException -> error.reason == BackupException.Reason.BUSY || error.reason == BackupException.Reason.DAMAGED
+    is BackupServerException -> error.temporary
     is FileNotFoundException -> false
     is IOException -> true
     else -> false

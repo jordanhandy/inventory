@@ -14,14 +14,20 @@ enum class BackupFrequency(val days: Long) { DAILY(1), WEEKLY(7) }
 /** The folder of versions that had only one. Its ID keeps the old job name and result, so an update loses nothing. */
 const val FIRST_TARGET = "first"
 
-/** One place that receives backups. */
+/** One place that receives backups. [address] is the URI of a folder on the phone, or the URL of a folder on a server. */
 @Serializable
 data class BackupTarget(
     val id: String,
     val name: String,
-    val folderUri: String,
+    val address: String,
     val unmeteredOnly: Boolean = false,
-)
+    val user: String = "",
+) {
+    val isServer get() = !address.startsWith("content:")
+}
+
+/** Where [SecretStore] keeps the password of a server. */
+internal fun passwordKey(targetId: String) = "backup.password.$targetId"
 
 @Serializable
 data class BackupSettings(

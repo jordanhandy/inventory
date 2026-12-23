@@ -19,6 +19,7 @@ private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHm
 internal fun backupErrorMessage(error: Exception): String = when (error) {
     is BackupException -> error.message ?: "Backup failed"
     is CancellationException -> "Backup was stopped before it finished"
+    is BackupServerException -> error.message ?: "Backup failed"
     is SecurityException -> "Access to the backup folder was lost. Choose the folder again."
     is IOException -> "Could not write the backup. Check that the folder still exists and has free space."
     else -> "Backup failed"
@@ -28,6 +29,18 @@ internal fun backupErrorMessage(error: Exception): String = when (error) {
 internal fun backupsToPrune(names: List<String>, installTag: String, keep: Int, current: String): List<String> {
     val own = Regex("^inventory-auto-${Regex.escape(installTag)}-\\d{8}-\\d{6}\\.(zip|invbackup)$")
     return names.filter { own.matches(it) && it != current }.sortedByDescending { it.substringBeforeLast('.') }.drop(keep - 1)
+}
+
+class SavedBackup(val file: BackupFile, val at: Long, val encrypted: Boolean)
+
+/** The finished backups of any phone, newest first. */
+internal fun savedBackups(files: List<BackupFile>): List<SavedBackup> {
+    val pattern = Regex("^inventory-(?:auto|manual)-[0-9a-f]+-(\\d{8}-\\d{6})\\.(zip|invbackup)$")
+    return files.mapNotNull { file ->
+        val (stamp, extension) = pattern.find(file.name)?.destructured ?: return@mapNotNull null
+        val at = runCatching { STAMP.parse(stamp, Instant::from) }.getOrNull() ?: return@mapNotNull null
+        SavedBackup(file, at.toEpochMilli(), extension == "invbackup")
+    }.sortedByDescending { it.at }
 }
 
 class BackupRunner(
@@ -73,9 +86,11 @@ class BackupRunner(
             val manifest = engine.export(passphrase) { _, write ->
                 removeLeftovers(folder, settings.installTag, passphrase)
                 val partial = folder.create("$name.partial").also { working = it }
-                val out = CountingOutputStream(folder.output(partial))
-                out.use { write(it) }
-                size = out.count
+                folder.write(partial) { raw ->
+                    val out = CountingOutputStream(raw)
+                    write(out)
+                    size = out.count
+                }
             }
             folder.input(working!!).use { engine.verify(it, passphrase) }
             val renamed = folder.rename(working!!, name)
@@ -85,7 +100,7 @@ class BackupRunner(
                 val partial = working!!
                 val copy = folder.create(name).also { working = it }
                 try {
-                    folder.input(partial).use { input -> folder.output(copy).use { input.copyTo(it) } }
+                    folder.input(partial).use { input -> folder.write(copy) { input.copyTo(it) } }
                     folder.input(copy).use { engine.verify(it, passphrase) }
                     working = null
                 } finally {

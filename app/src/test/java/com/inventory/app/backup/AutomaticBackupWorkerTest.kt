@@ -58,6 +58,12 @@ class AutomaticBackupWorkerTest {
         assertEquals(NetworkType.NOT_REQUIRED, backupRequest(settings, folder)!!.workSpec.constraints.requiredNetworkType)
     }
 
+    @Test fun `a server needs a network`() {
+        val nas = BackupTarget("n", "NAS", "https://nas.example/backups")
+        assertEquals(NetworkType.CONNECTED, backupRequest(BackupSettings(true), nas)!!.workSpec.constraints.requiredNetworkType)
+        assertEquals(NetworkType.UNMETERED, backupRequest(BackupSettings(true), nas.copy(unmeteredOnly = true))!!.workSpec.constraints.requiredNetworkType)
+    }
+
     @Test fun `each job backs up its own destination, and a job from an older version the first one`() = runTest {
         val ran = mutableListOf<String>()
         worker(input = backupRequest(BackupSettings(true), folder)!!.workSpec.input) { ran += it }.doWork()
