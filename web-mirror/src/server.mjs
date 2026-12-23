@@ -5,7 +5,12 @@ import { pipeline } from 'node:stream/promises';
 import { HttpError, readJson, same, sendJson } from './http.mjs';
 import { createWeb } from './web.mjs';
 
-export function createServer({ store, syncToken, viewPassword, loginDelayMs, now, maxDeltaBytes = 64 * 2 ** 20, maxBlobBytes = 2048 * 2 ** 20 }) {
+const patient = Symbol('patient');
+
+/** Requests must arrive within [strangerMs]. With the sync token, they may take longer, but not pause for [idleMs]. */
+export function createServer({
+  store, syncToken, viewPassword, loginDelayMs, now, maxDeltaBytes = 64 * 2 ** 20, maxBlobBytes = 2048 * 2 ** 20, strangerMs = 30_000, idleMs = 120_000,
+}) {
   const web = createWeb({ store, viewPassword, loginDelayMs, now });
 
   async function sync(request, response, url) {
@@ -16,6 +21,10 @@ export function createServer({ store, syncToken, viewPassword, loginDelayMs, now
       return sendJson(response, 200, { protocol: 1, proof: createHmac('sha256', syncToken).update(nonce).digest('hex') });
     }
     if (!same(request.headers.authorization ?? '', `Bearer ${syncToken}`)) throw new HttpError(401, 'Wrong sync token', 'unauthorized');
+    if (request.method !== 'GET') {
+      request[patient] = true;
+      request.setTimeout(idleMs, () => request.destroy());
+    }
 
     if (route === 'GET /health') return sendJson(response, 200, { ...store.health(), maxFileBytes: maxBlobBytes });
     if (route === 'GET /export') return sendJson(response, 200, store.exportAll());
@@ -34,7 +43,11 @@ export function createServer({ store, syncToken, viewPassword, loginDelayMs, now
     return pipeline(createReadStream(file), response);
   }
 
-  return http.createServer(async (request, response) => {
+  const server = http.createServer(async (request, response) => {
+    const { socket } = request;
+    const deadline = setTimeout(() => { if (!request.complete && !request[patient]) socket.destroy(); }, strangerMs);
+    request.once('end', () => clearTimeout(deadline));
+    response.once('close', () => { if (request[patient]) socket.setTimeout(0); });
     try {
       const url = new URL(request.url, 'http://mirror');
       await (url.pathname.startsWith('/sync/v1/') ? sync : web)(request, response, url);
@@ -46,4 +59,6 @@ export function createServer({ store, syncToken, viewPassword, loginDelayMs, now
       sendJson(response, 500, { error: 'The mirror failed', code: 'error' });
     }
   });
+  server.requestTimeout = 0; // The limits above replace it: one limit cannot fit both strangers and large videos.
+  return server;
 }

@@ -6,7 +6,11 @@ import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.sync.SyncException.Reason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +34,13 @@ class SyncEngine(
     private val busy = MutableStateFlow(false)
     val running: StateFlow<Boolean> = busy.asStateFlow()
 
+    @Volatile private var current: Job? = null
+
+    /** Ends whatever runs now. Its caller gets [Reason.STOPPED]. */
+    fun stop() {
+        current?.cancel()
+    }
+
     /** Saves the address and token once the mirror has accepted them. A blank [token] keeps the saved one. */
     suspend fun connect(address: String, token: String): MirrorHealth = exclusive {
         val url = parseMirrorUrl(address)
@@ -38,14 +49,19 @@ class SyncEngine(
         require(secret.isNotEmpty() && secret.all { it in '!'..'~' }) { "Enter the sync token of the mirror" }
         val health = open(url, secret).health()
         secrets.put(SYNC_TOKEN, secret)
-        settings.save(settings.settings().copy(url = url.toString()))
+        val old = settings.settings()
+        if (old.url != url.toString()) settings.clearLastResult() // It was about another mirror.
+        settings.save(old.copy(url = url.toString()))
         health
     }
 
-    /** Leaves the data on the mirror alone. */
-    suspend fun disconnect() = exclusive {
-        secrets.put(SYNC_TOKEN, null)
-        settings.clear()
+    /** Leaves the data on the mirror alone. A running sync is stopped first. */
+    suspend fun disconnect() {
+        stop()
+        exclusive(wait = true) {
+            secrets.put(SYNC_TOKEN, null)
+            settings.clear()
+        }
     }
 
     /** With [replaceMirror], the phone wins over whatever the mirror holds. Only the user may decide that. */
@@ -59,6 +75,8 @@ class SyncEngine(
             push(mirror, replaceMirror = false).version
         } catch (_: SyncException) {
             source.state().version // The inventory is back. The next sync tries again.
+        } catch (_: CancellationException) {
+            null // Stopped, but the inventory is back all the same.
         }
         SyncResult(clock(), success = true, version = version, skippedFiles = missing)
     }.skippedFiles
@@ -124,7 +142,7 @@ class SyncEngine(
         val token = secrets.get(SYNC_TOKEN)
         if (url == null || token == null) throw SyncException(Reason.NOT_CONFIGURED, "Enter the address and token of the mirror first")
         try {
-            block(open(parseMirrorUrl(url), token)).also { settings.record(it) }
+            block(open(parseMirrorUrl(url), token)).also { withContext(NonCancellable) { settings.record(it) } }
         } catch (e: Exception) {
             // Other messages can contain private data.
             val error = e as? SyncException ?: SyncException(Reason.FAILED, "The sync failed", e)
@@ -136,12 +154,22 @@ class SyncEngine(
         }
     }
 
-    private suspend fun <T> exclusive(block: suspend () -> T): T {
-        if (!mutex.tryLock()) throw SyncException(Reason.BUSY, "A sync is already running")
-        busy.value = true
+    private suspend fun <T> exclusive(wait: Boolean = false, block: suspend () -> T): T {
+        if (wait) mutex.lock() else if (!mutex.tryLock()) throw SyncException(Reason.BUSY, "A sync is already running")
         try {
-            return withContext(Dispatchers.IO) { block() }
+            return coroutineScope {
+                val work = async(Dispatchers.IO) { block() }
+                current = work
+                busy.value = true // Only now, because whoever sees it may call stop().
+                try {
+                    work.await()
+                } catch (e: CancellationException) {
+                    ensureActive() // The caller itself was cancelled.
+                    throw SyncException(Reason.STOPPED, "Stopped", e)
+                }
+            }
         } finally {
+            current = null
             busy.value = false
             mutex.unlock()
         }

@@ -17,7 +17,7 @@ cat .env
 ```
 
 - `SYNC_TOKEN` goes into the Android app. It can overwrite and export everything, so do not share it.
-- `VIEW_PASSWORD` opens the web page. If the page is on the internet, keep the random one: wrong guesses are slowed down, but not blocked, because a block would let strangers lock you out.
+- `VIEW_PASSWORD` opens the web page. If the page is on the internet, keep the random one: wrong guesses are slowed down, but not blocked, because a block would let strangers lock you out. In `.env`, put a password of your own in single quotes: `VIEW_PASSWORD='...'`. Without them, Compose replaces `$` and what follows it.
 
 By default, the server listens only on this computer (`127.0.0.1`). Choose one way for the phone to reach it.
 

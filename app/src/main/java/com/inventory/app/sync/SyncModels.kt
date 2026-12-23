@@ -67,6 +67,6 @@ internal fun JsonObject.labelIds(): List<String> = getValue("labelIds").jsonArra
 class SyncException(val reason: Reason, message: String, cause: Throwable? = null) : Exception(message, cause) {
     /** Only the reasons that can pass by themselves are tried again in the background. */
     enum class Reason(val retry: Boolean = false) {
-        NOT_CONFIGURED, BAD_ADDRESS, OFFLINE(retry = true), WRONG_SERVER, BAD_TOKEN, CONFLICT, TOO_LARGE, LOW_STORAGE, BUSY(retry = true), FAILED(retry = true),
+        NOT_CONFIGURED, BAD_ADDRESS, OFFLINE(retry = true), WRONG_SERVER, BAD_TOKEN, CONFLICT, TOO_LARGE, LOW_STORAGE, STOPPED, BUSY(retry = true), FAILED(retry = true),
     }
 }

@@ -177,6 +177,34 @@ test('a file that rotted on the mirror is dropped and asked for again', async (t
   assert.deepEqual((await m.push(delta(1, {}, { baseVersion: 1 }))).body.missingBlobHashes, [sha(data)]);
 });
 
+/** Sends [chunks] with [gap] ms between them. Resolves to the status, or 'cut' when the server closes the connection. */
+const trickle = (url, method, headers, chunks, gap) => new Promise((resolve) => {
+  const request = http.request(url, { method, headers });
+  request.on('error', () => resolve('cut')).on('response', (response) => { response.resume(); if (method === 'PUT') resolve(response.statusCode); response.on('close', () => resolve('cut')); });
+  (async () => {
+    for (const chunk of chunks) { if (request.destroyed) return; request.write(chunk); await new Promise((done) => setTimeout(done, gap)); }
+    request.end();
+  })();
+});
+
+test('strangers cannot hold a connection open, and uploads may take their time', { timeout: 15_000 }, async (t) => {
+  const m = await start(t, { strangerMs: 300, idleMs: 400 });
+  const data = Buffer.from('0123456789');
+  await m.push(delta(1, { items: [item('i')], attachments: [attachment('a', 'i', data)] }));
+  const parts = [...data].map((byte) => Buffer.from([byte]));
+  const auth = { authorization: `Bearer ${TOKEN}`, 'content-length': 10 };
+  const url = `${m.base}/sync/v1/blobs/${sha(data)}`;
+  const begin = Date.now();
+  const [login, wrongToken, stalled, slow] = await Promise.all([
+    trickle(`${m.base}/login`, 'POST', { 'content-length': 40 }, Array(40).fill('x'), 100),
+    trickle(`${m.base}/sync/v1/delta`, 'POST', { 'content-length': 40 }, Array(40).fill('x'), 100),
+    trickle(url, 'PUT', auth, parts.slice(0, 2), 900),
+    trickle(url, 'PUT', auth, parts, 100),
+  ]);
+  assert.deepEqual([login, wrongToken, stalled, slow], ['cut', 'cut', 'cut', 204]);
+  assert.ok(Date.now() - begin < 3_000);
+});
+
 test('data survives a restart and leftovers are cleaned', async (t) => {
   const m = await start(t);
   await m.push(delta(5, { items: [item('drill')], attachments: [attachment('a', 'drill', photo)] }));

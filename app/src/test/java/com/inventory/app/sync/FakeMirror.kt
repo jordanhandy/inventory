@@ -24,6 +24,7 @@ class FakeMirror : Mirror {
     var maxFileBytes: Long? = null
     var onHealth: suspend () -> Unit = {}
     var afterDelta: suspend () -> Unit = {}
+    var onDownload: suspend () -> Unit = {}
     var onUpload: suspend (String) -> Unit = {}
 
     override suspend fun health(): MirrorHealth {
@@ -66,5 +67,5 @@ class FakeMirror : Mirror {
         MirrorExport(inventoryId, version, locations.values.toList(), labels.values.toList(), items.values.toList(), attachments.values.toList())
 
     override suspend fun <T : Any> download(sha256: String, consume: suspend (InputStream) -> T): T? =
-        files[sha256]?.let { consume(it.inputStream()) }
+        onDownload().let { files[sha256] }?.let { consume(it.inputStream()) }
 }

@@ -269,7 +269,7 @@ private fun ExchangeView(
         exchange.error?.let {
             Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error)
         }
-        if (!running && exchange.answer.isNotEmpty() && !exchange.done) {
+        if (!running && exchange.interrupted) {
             Text("Stopped before the end", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 

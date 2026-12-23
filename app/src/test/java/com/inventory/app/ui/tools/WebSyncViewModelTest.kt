@@ -10,6 +10,7 @@ import com.inventory.app.sync.TestPhone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -94,6 +95,15 @@ class WebSyncViewModelTest {
         mirror.onHealth = { throw SyncException(SyncException.Reason.OFFLINE, "offline") }
         vm.sync()
         assertEquals("offline", await { it.last?.success == false }.last!!.error)
+    }
+
+    @Test fun `stop ends a running sync`() = runBlocking {
+        connect()
+        val reached = CompletableDeferred<Unit>()
+        mirror.onHealth = { reached.complete(Unit); awaitCancellation() }
+        vm.sync(); reached.await()
+        vm.stop()
+        assertFalse(await { it.last != null && !it.running }.last!!.success)
     }
 
     @Test fun `a sync started elsewhere shows up too`() = runBlocking {

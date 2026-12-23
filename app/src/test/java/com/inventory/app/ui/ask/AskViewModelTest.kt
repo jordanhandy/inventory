@@ -115,6 +115,16 @@ class AskViewModelTest {
         assertFalse("an unfinished answer is not history", local.prompts.last().user.contains("Partly"))
     }
 
+    @Test fun `a question stopped before the answer starts is marked as interrupted`() = runBlocking {
+        local.chunks = flow { awaitCancellation() }
+        vm.ask("drill"); await { it.exchanges.singleOrNull()?.prompt != null }
+        vm.stop()
+        assertTrue(answered(1).exchanges.single().interrupted)
+        local.chunks = flow { emit("Full") }
+        vm.ask("drill")
+        assertFalse(answered(2).exchanges.last().interrupted)
+    }
+
     @Test fun `errors stay with their question`() = runBlocking {
         local.available = Availability.Unavailable("no chip")
         vm.ask("drill")

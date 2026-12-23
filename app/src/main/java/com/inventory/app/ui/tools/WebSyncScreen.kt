@@ -56,7 +56,7 @@ private enum class Confirm(val title: String, val text: String, val action: Stri
     ),
     DISCONNECT(
         "Disconnect the mirror?",
-        "The address and token are removed from this phone, and automatic sync stops. The mirror keeps its copy.",
+        "The address and token are removed from this phone. A running sync and automatic sync stop. The mirror keeps its copy.",
         "Disconnect",
     ),
 }
@@ -91,7 +91,10 @@ fun WebSyncScreen(viewModel: WebSyncViewModel, onBack: () -> Unit) {
         ) {
             if (connected) {
                 LastSync(state.last)
-                if (state.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (state.running) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    OutlinedButton(onClick = viewModel::stop, modifier = Modifier.fillMaxWidth()) { Text("Stop") }
+                }
                 if (state.last?.conflict == true) {
                     Text("Choose which copy to keep. The other one is replaced.")
                     OutlinedButton(onClick = { confirm = Confirm.REPLACE }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Replace Mirror") }
@@ -110,7 +113,7 @@ fun WebSyncScreen(viewModel: WebSyncViewModel, onBack: () -> Unit) {
             if (connected) {
                 SettingSwitch("Only on unmetered Wi-Fi", state.settings.wifiOnly, idle, viewModel::setWifiOnly)
                 Text("Runs every 6 hours.", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { confirm = Confirm.DISCONNECT }, enabled = idle) { Text("Disconnect") }
+                TextButton(onClick = { confirm = Confirm.DISCONNECT }) { Text("Disconnect") }
             }
         }
     }

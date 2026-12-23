@@ -9,6 +9,7 @@ import com.inventory.app.model.Location
 import com.inventory.app.sync.SyncException.Reason
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -202,7 +203,6 @@ class SyncEngineTest {
         assertTrue(phone.engine.running.value)
         assertEquals(Reason.BUSY, phone.failure { phone.engine.sync() })
         assertEquals(Reason.BUSY, phone.failure { phone.engine.recover() })
-        assertEquals(Reason.BUSY, phone.failure { phone.engine.disconnect() })
         assertNull("a refused start is not a result", phone.settings.lastResult())
         job.cancelAndJoin()
         assertFalse(phone.settings.lastResult()!!.success)
@@ -210,7 +210,69 @@ class SyncEngineTest {
         assertTrue(phone.engine.sync().success)
     }
 
+    @Test fun `the user can stop a sync, and the next one continues`() = runBlocking {
+        phone.connected().item("drill"); phone.photo("a", "drill", ByteArray(1)); phone.photo("b", "drill", ByteArray(2))
+        val started = CompletableDeferred<Unit>()
+        mirror.onUpload = { if (mirror.uploads == 1) { started.complete(Unit); awaitCancellation() } }
+        val sync = async(Dispatchers.IO) { phone.failure { phone.engine.sync() } }
+        started.await()
+        phone.engine.stop()
+        assertEquals(Reason.STOPPED, sync.await())
+        assertFalse(phone.engine.running.value)
+        assertEquals("The sync was stopped before it finished", phone.settings.lastResult()!!.error)
+        mirror.onUpload = {}
+        assertEquals(1, phone.engine.sync().uploadedFiles)
+    }
+
+    @Test fun `a stopped recovery changes nothing`() = runBlocking {
+        filled()
+        val fresh = Phone().connected().apply { item("mine") }
+        val before = fresh.content()
+        val started = CompletableDeferred<Unit>()
+        mirror.onDownload = { started.complete(Unit); awaitCancellation() }
+        val recovery = async(Dispatchers.IO) { fresh.failure { fresh.engine.recover() } }
+        started.await()
+        fresh.engine.stop()
+        assertEquals(Reason.STOPPED, recovery.await())
+        assertEquals(before, fresh.content())
+        assertFalse(fresh.settings.lastResult()!!.success)
+    }
+
+    @Test fun `stopping the sync after a recovery still reports the recovery`() = runBlocking {
+        filled()
+        val fresh = Phone().connected()
+        val started = CompletableDeferred<Unit>()
+        mirror.onHealth = { started.complete(Unit); awaitCancellation() }
+        val recovery = async(Dispatchers.IO) { runCatching { fresh.engine.recover() } }
+        started.await()
+        fresh.engine.stop()
+        recovery.await()
+        assertTrue(fresh.settings.lastResult()!!.success)
+        assertEquals(1, fresh.repo.listItems().size)
+    }
+
+    @Test fun `disconnecting stops a running sync first`() = runBlocking {
+        phone.connected().item("drill")
+        val started = CompletableDeferred<Unit>()
+        mirror.onHealth = { started.complete(Unit); awaitCancellation() }
+        val sync = async(Dispatchers.IO) { phone.failure { phone.engine.sync() } }
+        started.await()
+        phone.engine.disconnect()
+        assertEquals(Reason.STOPPED, sync.await())
+        assertEquals(listOf(null, null), listOf(phone.settings.settings().url, phone.settings.lastResult()))
+    }
+
     // Setup
+
+    @Test fun `another address clears the result of the old mirror`() = runBlocking {
+        phone.connected().item("drill")
+        mirror.inventoryId = "stranger"
+        assertEquals(Reason.CONFLICT, phone.failure { phone.engine.sync() })
+        phone.connected()
+        assertTrue("the same address keeps it", phone.settings.lastResult()!!.conflict)
+        phone.engine.connect("https://other.example", "")
+        assertNull(phone.settings.lastResult())
+    }
 
     @Test fun `connecting checks the mirror before anything is saved`() = runBlocking {
         mirror.onHealth = { throw SyncException(Reason.WRONG_SERVER, "no") }

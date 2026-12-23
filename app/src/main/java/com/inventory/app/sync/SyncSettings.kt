@@ -32,6 +32,7 @@ class SyncSettingsStore(private val dao: SyncMetaDao) {
     suspend fun save(settings: SyncSettings) = dao.put(SyncMetaEntity(SETTINGS, json.encodeToString(settings)))
 
     suspend fun lastResult(): SyncResult? = read(LAST_RESULT)
+    suspend fun clearLastResult() = dao.delete(LAST_RESULT)
     suspend fun record(result: SyncResult) = dao.put(SyncMetaEntity(LAST_RESULT, json.encodeToString(result)))
 
     /** The inventory that the mirror held after this phone's last sync or recovery. */

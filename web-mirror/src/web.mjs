@@ -17,6 +17,9 @@ const PAGE_HEADERS = {
 };
 const page = (name, type) => ({ type, data: readFileSync(new URL(`../public/${name}`, import.meta.url)) });
 
+/** For a photo, video or PDF opened on its own. Browsers show these with a page and styles of their own. */
+const FILE_POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+
 /** SVG and HTML are missing on purpose: they can run script. */
 const INLINE = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'video/mp4', 'video/webm', 'video/quicktime', 'video/3gpp', 'application/pdf',
@@ -82,6 +85,7 @@ export function createWeb({ store, viewPassword, loginDelayMs = 1_000, now = Dat
       'content-length': range ? range.end - range.start + 1 : size,
       ...(range && { 'content-range': `bytes ${range.start}-${range.end}/${size}` }),
       'accept-ranges': 'bytes',
+      'content-security-policy': FILE_POLICY,
       'x-content-type-options': 'nosniff',
       'cache-control': 'private, max-age=3600',
     });
