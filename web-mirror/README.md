@@ -17,7 +17,7 @@ cat .env
 ```
 
 - `SYNC_TOKEN` goes into the Android app. It can overwrite and export everything, so do not share it.
-- `VIEW_PASSWORD` opens the web page. Choose your own if you like, with at least 12 characters.
+- `VIEW_PASSWORD` opens the web page. If the page is on the internet, keep the random one: wrong guesses are slowed down, but not blocked, because a block would let strangers lock you out.
 
 By default, the server listens only on this computer (`127.0.0.1`). Choose one way for the phone to reach it.
 
@@ -51,7 +51,7 @@ Add `BIND_ADDRESS=0.0.0.0` to `.env` and run `docker compose up -d` again. The a
 
 ## Connect the phone
 
-In the app, open **Tools, Web Sync**. Enter the address and the sync token, then press **Test Connection**.
+In the app, open **Tools, Web Sync**. Enter the address and the sync token, then press **Test Connection and Save**.
 
 ## Recover a phone
 

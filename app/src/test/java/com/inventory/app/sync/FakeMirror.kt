@@ -21,13 +21,14 @@ class FakeMirror : Mirror {
     val files = mutableMapOf<String, ByteArray>()
     val deltas = mutableListOf<MirrorDelta>()
     var uploads = 0
+    var maxFileBytes: Long? = null
     var onHealth: suspend () -> Unit = {}
     var afterDelta: suspend () -> Unit = {}
     var onUpload: suspend (String) -> Unit = {}
 
     override suspend fun health(): MirrorHealth {
         onHealth()
-        return MirrorHealth(inventoryId, version, items.size, attachments.size, files.size, null)
+        return MirrorHealth(inventoryId, version, items.size, attachments.size, files.size, null, maxFileBytes)
     }
 
     override suspend fun sendDelta(delta: MirrorDelta): List<String> {

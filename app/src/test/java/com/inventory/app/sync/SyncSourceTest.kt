@@ -118,7 +118,7 @@ class SyncSourceTest {
         assertTrue(store.settings().wifiOnly)
         val id = source.state().inventoryId
         store.save(SyncSettings("https://mirror.example", wifiOnly = false))
-        store.setMirrorId("m")
+        store.setMirror("m", 3)
         store.record(SyncResult(at = 5, success = true, version = 3, uploadedFiles = 1))
         assertEquals(SyncSettings("https://mirror.example", wifiOnly = false), store.settings())
         assertEquals("m", store.mirrorId())

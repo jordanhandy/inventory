@@ -21,6 +21,7 @@ const val MIRROR_PROTOCOL = 1
 @Serializable
 data class MirrorHealth(
     val inventoryId: String?, val version: Long, val items: Int, val attachments: Int, val blobs: Int, val lastSyncedAt: Long?,
+    val maxFileBytes: Long? = null,
 )
 
 /** Rows changed after [baseVersion]. With [replaces], the mirror first drops the inventory of that ID. */

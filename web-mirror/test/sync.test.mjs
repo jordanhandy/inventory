@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readConfig } from '../src/config.mjs';
@@ -11,7 +12,7 @@ const photo = Buffer.from('photo bytes');
 test('an empty mirror reports no inventory', async (t) => {
   const m = await start(t);
   const health = await (await m.sync('GET', '/health')).json();
-  assert.deepEqual(health, { protocol: 1, inventoryId: null, version: 0, items: 0, attachments: 0, blobs: 0, lastSyncedAt: null });
+  assert.deepEqual(health, { protocol: 1, inventoryId: null, version: 0, items: 0, attachments: 0, blobs: 0, lastSyncedAt: null, maxFileBytes: 2 ** 31 });
 });
 
 test('hello proves knowledge of the token without a login', async (t) => {
@@ -45,7 +46,7 @@ test('a first delta is stored and names the missing files', async (t) => {
   assert.deepEqual(body, { missingBlobHashes: [sha(photo)] });
   assert.equal((await m.sync('PUT', `/blobs/${sha(photo)}`, photo)).status, 204);
   assert.deepEqual(await (await m.sync('GET', '/health')).json(),
-    { protocol: 1, inventoryId: 'inv-1', version: 5, items: 1, attachments: 1, blobs: 1, lastSyncedAt: 777 });
+    { protocol: 1, inventoryId: 'inv-1', version: 5, items: 1, attachments: 1, blobs: 1, lastSyncedAt: 777, maxFileBytes: 2 ** 31 });
   const back = await m.sync('GET', `/blobs/${sha(photo)}`);
   assert.deepEqual(Buffer.from(await back.arrayBuffer()), photo);
 });
@@ -152,6 +153,28 @@ test('oversized requests are refused', async (t) => {
   assert.equal((await m.push(delta(6, { items: [item('x', { notes: 'n'.repeat(3_000) })] }))).status, 413);
   assert.equal((await m.sync('PUT', `/blobs/${sha(big)}`, big)).status, 413);
   assert.deepEqual(readdirSync(path.join(m.dir, 'tmp')), []);
+});
+
+test('a large update that is refused still gets its answer', async (t) => {
+  const m = await start(t, { maxDeltaBytes: 1000, maxBlobBytes: 77 });
+  assert.equal((await (await m.sync('GET', '/health')).json()).maxFileBytes, 77);
+  const status = await new Promise((resolve, reject) => {
+    const request = http.request(`${m.base}/sync/v1/delta`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } });
+    let sent = false;
+    request.on('error', reject).on('response', (response) => { response.resume(); resolve(sent ? response.statusCode : 'answered too early'); });
+    request.end(Buffer.alloc(30_000_000, 32), () => { sent = true; });
+  });
+  assert.equal(status, 413);
+});
+
+test('a file that rotted on the mirror is dropped and asked for again', async (t) => {
+  const m = await start(t);
+  const data = Buffer.from('photo');
+  await m.push(delta(1, { items: [item('i')], attachments: [attachment('a', 'i', data)] }));
+  await m.sync('PUT', `/blobs/${sha(data)}`, data);
+  writeFileSync(m.store.blobFile(sha(data)), 'rotted');
+  assert.equal((await m.sync('GET', `/blobs/${sha(data)}`)).status, 404);
+  assert.deepEqual((await m.push(delta(1, {}, { baseVersion: 1 }))).body.missingBlobHashes, [sha(data)]);
 });
 
 test('data survives a restart and leftovers are cleaned', async (t) => {

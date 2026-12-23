@@ -34,11 +34,20 @@ class SyncSettingsStore(private val dao: SyncMetaDao) {
     suspend fun lastResult(): SyncResult? = read(LAST_RESULT)
     suspend fun record(result: SyncResult) = dao.put(SyncMetaEntity(LAST_RESULT, json.encodeToString(result)))
 
-    /** The inventory that the mirror held after this phone's last sync. The phone may replace that one without asking. */
+    /** The inventory that the mirror held after this phone's last sync or recovery. */
     suspend fun mirrorId(): String? = dao.getValue(MIRROR_ID)
-    suspend fun setMirrorId(id: String) = dao.put(SyncMetaEntity(MIRROR_ID, id))
 
-    suspend fun clear() = listOf(SETTINGS, LAST_RESULT, MIRROR_ID).forEach { dao.delete(it) }
+    /** Its version at that time. If the mirror has moved on since, another phone has changed it. */
+    suspend fun mirrorVersion(): Long = dao.getValue(MIRROR_VERSION)?.toLongOrNull() ?: 0L
+
+    suspend fun setMirror(id: String, version: Long) {
+        // In this order, a crash in between can only lead to a question, never to a silent replacement.
+        dao.put(SyncMetaEntity(MIRROR_VERSION, "0"))
+        dao.put(SyncMetaEntity(MIRROR_ID, id))
+        dao.put(SyncMetaEntity(MIRROR_VERSION, version.toString()))
+    }
+
+    suspend fun clear() = listOf(SETTINGS, LAST_RESULT, MIRROR_ID, MIRROR_VERSION).forEach { dao.delete(it) }
 
     private suspend inline fun <reified T> read(key: String): T? =
         dao.getValue(key)?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
@@ -47,5 +56,6 @@ class SyncSettingsStore(private val dao: SyncMetaDao) {
         const val SETTINGS = "sync.settings"
         const val LAST_RESULT = "sync.last_result"
         const val MIRROR_ID = "sync.mirror_id"
+        const val MIRROR_VERSION = "sync.mirror_version"
     }
 }

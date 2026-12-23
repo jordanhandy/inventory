@@ -17,10 +17,10 @@ export function createServer({ store, syncToken, viewPassword, loginDelayMs, now
     }
     if (!same(request.headers.authorization ?? '', `Bearer ${syncToken}`)) throw new HttpError(401, 'Wrong sync token', 'unauthorized');
 
-    if (route === 'GET /health') return sendJson(response, 200, store.health());
+    if (route === 'GET /health') return sendJson(response, 200, { ...store.health(), maxFileBytes: maxBlobBytes });
     if (route === 'GET /export') return sendJson(response, 200, store.exportAll());
     if (route === 'POST /delta') {
-      store.applyDelta(await readJson(request, maxDeltaBytes));
+      store.applyDelta(await readJson(request, maxDeltaBytes, { drain: true }));
       return sendJson(response, 200, { missingBlobHashes: store.missingBlobs() });
     }
     const [, method, sha] = /^(GET|PUT) \/blobs\/([^/]+)$/.exec(route) ?? [];
@@ -28,7 +28,7 @@ export function createServer({ store, syncToken, viewPassword, loginDelayMs, now
       await store.putBlob(sha, request, maxBlobBytes);
       return response.writeHead(204).end();
     }
-    const file = method === 'GET' ? store.blobFile(sha) : null;
+    const file = method === 'GET' ? await store.soundBlobFile(sha) : null;
     if (!file) throw new HttpError(404, 'Not found', 'not_found');
     response.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
     return pipeline(createReadStream(file), response);

@@ -100,15 +100,54 @@ class SyncEngineTest {
         assertEquals("the first phone now has to ask", Reason.CONFLICT, phone.failure { phone.engine.sync() })
     }
 
+    @Test fun `edits of an old phone after a recovery are not replaced without asking`() = runBlocking {
+        phone.connected().item("drill"); phone.engine.sync()
+        val fresh = Phone().connected()
+        mirror.onHealth = { throw SyncException(Reason.OFFLINE, "gone") }
+        assertEquals("the inventory is back, even if the sync after it fails", 0, fresh.engine.recover())
+        assertTrue(fresh.settings.lastResult()!!.success)
+        mirror.onHealth = {}
+        phone.item("old phone edit"); phone.engine.sync()
+        assertEquals(Reason.CONFLICT, fresh.failure { fresh.engine.sync() })
+        assertTrue("old phone edit" in mirror.items.keys)
+    }
+
+    @Test fun `a recovery takes over the mirror at once`() = runBlocking {
+        phone.connected().item("drill"); phone.engine.sync()
+        val fresh = Phone().connected()
+        fresh.engine.recover()
+        assertEquals(fresh.source.state().inventoryId, mirror.inventoryId)
+        assertEquals(Reason.CONFLICT, phone.failure { phone.engine.sync() })
+    }
+
     // Interruptions
+
+    @Test fun `one file that always fails does not hold up the others`() = runBlocking {
+        phone.connected().item("drill")
+        val sizes = listOf(3, 1, 2).associateBy { size -> phone.photo("p$size", "drill", ByteArray(size)) }
+        val order = mutableListOf<Int>()
+        mirror.onUpload = { order += sizes.getValue(it); if (sizes[it] == 1) throw SyncException(Reason.OFFLINE, "reset") }
+        assertEquals(Reason.OFFLINE, phone.failure { phone.engine.sync() })
+        assertEquals("smallest first", listOf(1, 2, 3), order)
+        assertEquals(2, mirror.files.size)
+        assertTrue(phone.settings.lastResult()!!.error!!.contains("1 of 3"))
+    }
+
+    @Test fun `files over the limit of the mirror are not sent`() = runBlocking {
+        phone.connected().item("drill"); phone.photo("a", "drill", ByteArray(10)); phone.photo("b", "drill", ByteArray(5))
+        mirror.maxFileBytes = 5
+        mirror.onUpload = { check(phone.blobs.fileFor(it).length() <= 5) }
+        assertEquals(1 to 1, phone.engine.sync().run { uploadedFiles to skippedFiles })
+    }
 
     @Test fun `files that failed are sent next time, the others are not repeated`() = runBlocking {
         phone.connected().item("drill"); listOf("a", "b", "c").forEach { phone.photo(it, "drill") }
         var calls = 0
-        mirror.onUpload = { if (++calls == 2) throw SyncException(Reason.OFFLINE, "gone") }
+        mirror.onUpload = { if (++calls == 2) mirror.onHealth = { throw SyncException(Reason.OFFLINE, "gone") }; if (calls == 2) throw SyncException(Reason.OFFLINE, "gone") }
         assertEquals(Reason.OFFLINE, phone.failure { phone.engine.sync() })
         assertEquals("gone", phone.settings.lastResult()!!.error)
         assertEquals(1, mirror.uploads)
+        mirror.onHealth = {}
         assertEquals(2, phone.engine.sync().uploadedFiles)
         assertEquals(3, mirror.files.size)
     }
@@ -233,6 +272,16 @@ class SyncEngineTest {
         assertEquals(1, Phone().connected().engine.recover())
     }
 
+    @Test fun `a file that is damaged on the mirror does not block the rest`() = runBlocking {
+        filled()
+        val sha = mirror.files.keys.single()
+        mirror.files[sha] = "other".toByteArray()
+        val fresh = Phone().connected()
+        assertEquals(1, fresh.engine.recover())
+        assertEquals("Cordless drill", fresh.repo.getItem("drill")!!.name)
+        assertFalse(fresh.blobs.fileFor(sha).exists())
+    }
+
     @Test fun `files already on the phone are not fetched, damaged ones are`() = runBlocking {
         filled()
         val sha = phone.repo.listAttachmentsForItem("drill").single().sha256
@@ -247,12 +296,6 @@ class SyncEngineTest {
         filled()
         val fresh = Phone().connected().apply { item("mine") }
         val before = fresh.content() to fresh.source.state()
-        val sha = mirror.files.keys.single()
-        val good = mirror.files.getValue(sha)
-
-        mirror.files[sha] = "other".toByteArray()
-        assertEquals(Reason.FAILED, fresh.failure { fresh.engine.recover() })
-        mirror.files[sha] = good
 
         fresh.free = 1
         assertEquals(Reason.LOW_STORAGE, fresh.failure { fresh.engine.recover() })

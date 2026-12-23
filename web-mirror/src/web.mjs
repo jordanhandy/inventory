@@ -5,8 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { HttpError, readJson, same, sendJson } from './http.mjs';
 
 const SESSION_MS = 12 * 3_600_000;
-const MAX_LOGIN_DELAY_MS = 5_000;
-const MAX_WAITING_LOGINS = 20;
+const MAX_WAITING_LOGINS = 1_000; // Only limits the memory for them.
 const COOKIE = 'mirror_session';
 
 const PAGE_HEADERS = {
@@ -34,38 +33,29 @@ function parseRange(header, size) {
 }
 
 /** The read-only pages for people. */
-export function createWeb({ store, viewPassword, loginDelayMs = 250, now = Date.now }) {
+export function createWeb({ store, viewPassword, loginDelayMs = 1_000, now = Date.now }) {
   const pages = {
     '/': page('index.html', 'text/html; charset=utf-8'),
     '/app.js': page('app.js', 'text/javascript; charset=utf-8'),
     '/styles.css': page('styles.css', 'text/css; charset=utf-8'),
   };
   const sessions = new Map();
-  let failures = 0;
   let waiting = 0;
-  let turn = Promise.resolve();
 
   const sessionOf = (request) => new RegExp(`(?:^|; )${COOKIE}=([0-9a-f]+)`).exec(request.headers.cookie ?? '')?.[1];
 
-  /** One password at a time for everybody, so sending many at once does not help. Addresses are no guide behind a proxy. */
+  /**
+   * Each wrong answer waits by itself. A shared queue or a lockout would let any visitor keep the owner out, just when the
+   * phone is lost. Guessing stays hopeless because the README creates a random password.
+   */
   async function checkPassword(password) {
-    if (waiting >= MAX_WAITING_LOGINS) throw new HttpError(429, 'Too many login attempts. Wait a moment.', 'busy');
-    waiting++;
-    const before = turn;
-    let done;
-    turn = new Promise((resolve) => { done = resolve; });
-    try {
-      await before;
-      if (typeof password === 'string' && same(password, viewPassword)) {
-        failures = 0;
-        return;
-      }
-      await wait(Math.min(MAX_LOGIN_DELAY_MS, loginDelayMs * 2 ** Math.min(failures++, 20)));
-      throw new HttpError(401, 'Wrong password', 'unauthorized');
-    } finally {
+    if (typeof password === 'string' && same(password, viewPassword)) return;
+    if (waiting < MAX_WAITING_LOGINS) {
+      waiting++;
+      await wait(loginDelayMs);
       waiting--;
-      done();
     }
+    throw new HttpError(401, 'Wrong password', 'unauthorized');
   }
 
   async function login(request, response) {

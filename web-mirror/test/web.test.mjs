@@ -52,14 +52,17 @@ test('sessions end by logout and after 12 hours', async (t) => {
   assert.equal((await m.get('/api/status', { cookie })).status, 401);
 });
 
-test('wrong passwords are slowed down, also when sent together', async (t) => {
-  const m = await start(t, { loginDelayMs: 40 });
-  const begin = Date.now();
-  await Promise.all([login(m, 'a'), login(m, 'b'), login(m, 'c')]);
-  assert.ok(Date.now() - begin >= 40 + 80 + 160 - 10, `${Date.now() - begin} ms`);
-  assert.equal((await login(m)).status, 204);
-  const many = await Promise.all(Array.from({ length: 30 }, () => login(m, 'x')));
-  assert.ok(many.some((r) => r.status === 429));
+test('wrong passwords are slow, and nobody can lock out the right one', async (t) => {
+  const m = await start(t, { loginDelayMs: 400 });
+  const attempt = (password) => fetch(`${m.base}/login`, { method: 'POST', body: JSON.stringify({ password }) });
+  const started = Date.now();
+  let answered = 0;
+  const flood = Array.from({ length: 60 }, () => attempt('wrong-password').then((r) => { answered++; return r.status; }));
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal((await attempt(PASSWORD)).status, 204);
+  assert.equal(answered, 0, 'the right password did not wait for the wrong ones');
+  assert.deepEqual(new Set(await Promise.all(flood)), new Set([401]));
+  assert.ok(Date.now() - started >= 390);
 });
 
 test('status feeds the banner', async (t) => {

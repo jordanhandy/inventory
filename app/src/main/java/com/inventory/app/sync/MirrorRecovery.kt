@@ -28,7 +28,7 @@ class MirrorRecovery(
     private val blobStore: MediaBlobStore,
     private val settings: SyncSettingsStore,
 ) {
-    /** Returns the number of files that the mirror did not have. */
+    /** Returns the number of files that the mirror did not have, or had only damaged. */
     suspend fun recover(mirror: Mirror): Int {
         val export = mirror.export()
         val mirrorId = export.inventoryId ?: throw SyncException(Reason.FAILED, "The mirror is empty")
@@ -40,7 +40,7 @@ class MirrorRecovery(
                     missing = fetchFiles(mirror, export, database.parentFile!!)
                 },
                 // The recovered phone may replace the mirror without asking.
-                beforeCommit = { settings.setMirrorId(mirrorId) },
+                beforeCommit = { settings.setMirror(mirrorId, export.version) },
             )
         } catch (e: BackupException) {
             throw when (e.reason) {
@@ -118,19 +118,18 @@ class MirrorRecovery(
     private suspend fun fetch(mirror: Mirror, sha256: String, staging: File): Boolean {
         val target = blobStore.fileFor(sha256)
         val damaged = File(staging, sha256)
+        // One damaged file must not cost the user the rest of the inventory.
         return mirror.download(sha256) { input ->
             // The store keeps a file that already exists, so a damaged one has to make way.
             if (target.isFile) moveAtomically(target, damaged)
             try {
                 val stored = blobStore.put(input)
-                if (stored.sha256 != sha256) {
-                    if (!stored.deduplicated) stored.file.delete()
-                    throw SyncException(Reason.FAILED, "The mirror sent a damaged file")
-                }
+                if (stored.sha256 != sha256 && !stored.deduplicated) stored.file.delete()
+                stored.sha256 == sha256
             } finally {
                 if (damaged.isFile && !target.isFile) moveAtomically(damaged, target)
             }
-        } != null
+        } ?: false
     }
 
     private companion object {

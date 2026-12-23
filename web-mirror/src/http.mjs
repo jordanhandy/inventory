@@ -19,14 +19,16 @@ export function sendJson(response, status, body) {
   response.end(data);
 }
 
-export async function readJson(request, maxBytes) {
+/** With [drain], a refused body is still read to its end. Otherwise the caller may see a broken connection instead of the answer. */
+export async function readJson(request, maxBytes, { drain = false } = {}) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > maxBytes) throw new HttpError(413, 'The request is too large for this mirror', 'too_large');
-    chunks.push(chunk);
+    if (size <= maxBytes) chunks.push(chunk);
+    else if (!drain) break;
   }
+  if (size > maxBytes) throw new HttpError(413, 'The request is too large for this mirror', 'too_large');
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {

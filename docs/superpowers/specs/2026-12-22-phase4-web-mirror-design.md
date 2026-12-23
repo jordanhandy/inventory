@@ -26,8 +26,8 @@ The user runs a small server that holds a read-only copy of the inventory, for w
 | Empty | Sends everything |
 | Same ID, version not above the phone's | Sends rows newer than the mirror's version |
 | Same ID, version above the phone's | Stops and asks |
-| Different ID, equal to `sync.mirror_id` | Replaces the mirror. The user restored a backup on this phone, and the phone is the authority |
-| Different ID, not known to this phone | Stops and asks |
+| Different ID, equal to `sync.mirror_id`, version not above `sync.mirror_version` | Replaces the mirror. The user restored a backup on this phone, and the phone is the authority |
+| Different ID, not known to this phone, or changed since by another phone | Stops and asks |
 
 "Stops and asks" offers **Restore from Mirror** or **Replace Mirror**, each with a confirmation. An empty new phone can therefore never overwrite a full mirror by itself. If an old phone comes back after its replacement recovered from the mirror, it stops too.
 
@@ -55,7 +55,7 @@ On the mirror, a delta is one transaction. It is refused with 409 if the invento
 
 The mirror accepts a file only if an active attachment refers to it. It writes to a temporary file, checks the SHA-256, then renames it. After each delta it deletes files that no active attachment uses. Tombstones are kept, so that recovery is complete; the web UI hides them.
 
-A file that is missing or damaged on the phone does not stop the sync. The result lists how many were skipped.
+A file that is missing or damaged on the phone does not stop the sync. The result lists how many were skipped. Small files go first, and a file that fails does not hold up the others.
 
 ## Connection rules
 
@@ -73,7 +73,7 @@ A file that is missing or damaged on the phone does not stop the sync. The resul
 - **Configuration:** `SYNC_TOKEN` (at least 32 characters), `VIEW_PASSWORD` (at least 12), `DATA_DIR`, `PORT`. The server does not start if a secret is missing or too short, or if both are equal.
 - **Storage:** one SQLite file and a content-addressed file folder in one volume. The container does not run as root.
 - **Limits:** 64 MB for a delta and 2 GB for a file. Both can be changed.
-- **Login:** a password form and a session cookie that is `HttpOnly` and `SameSite=Strict`, and `Secure` behind HTTPS. Sessions last 12 hours and end when the server restarts. Repeated wrong passwords are slowed down. Secrets are compared in constant time.
+- **Login:** a password form and a session cookie that is `HttpOnly` and `SameSite=Strict`, and `Secure` behind HTTPS. Sessions last 12 hours and end when the server restarts. Each wrong password is slowed down. There is no lockout, because it would let strangers keep the owner out. Secrets are compared in constant time.
 - **Web UI:** item list with search, location tree, label and archived filters, and item details with photos, videos and PDFs. Video supports seeking. It cannot change anything. The banner reads "Fallback Mirror — Last synced from Android: <time>".
 - **Untrusted content:** text is never inserted as HTML, a content security policy blocks outside resources, and only known photo, video and PDF types open inline. Everything else downloads.
 
@@ -83,7 +83,7 @@ A file that is missing or damaged on the phone does not stop the sync. The resul
 
 `sync/` holds the settings store, the client, the engine and the worker. HTTP uses the platform client, as in Phase 3.
 
-- **Recovery:** download the rows, check free space, then download files into the media store with hash checks. Build a staged database and hand it to the Phase 2 restore, which validates it and replaces the live rows in one transaction. A failure before that leaves the inventory unchanged. All LAN sessions end, as with any restore. Files the mirror does not have are reported.
+- **Recovery:** download the rows, check free space, then download files into the media store with hash checks. Build a staged database and hand it to the Phase 2 restore, which validates it and replaces the live rows in one transaction. A failure before that leaves the inventory unchanged. All LAN sessions end, as with any restore. Files that the mirror does not have, or has only damaged, are reported and do not stop the recovery. A sync follows at once, so an old phone has to ask from then on.
 - **Exclusion:** one lock covers sync, backup and restore where they conflict. A sync never blocks normal use.
 - **Schedule:** every 6 hours, on unmetered networks by default. Network errors retry with exponential backoff. A wrong token, a failed `hello` or an ID conflict does not retry, because it needs the user. There is no notification; Web Sync shows the problem.
 - **Web Sync screen** under Tools: address, token (Keystore-encrypted, never shown again), Wi-Fi only, Test Connection, Sync Now, Restore from Mirror, Replace Mirror when there is a conflict, last result, and Disconnect. Disconnect removes the address, token and schedule from the phone and leaves the mirror's data alone.

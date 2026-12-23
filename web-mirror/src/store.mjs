@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Transform } from 'node:stream';
@@ -174,6 +174,17 @@ export function openStore(dataDir, { now = Date.now } = {}) {
     /** Path of a stored file that is still in use, or null. */
     blobFile(sha) {
       return isUsed(sha) && existsSync(fileOf(sha)) ? fileOf(sha) : null;
+    },
+
+    /** Like blobFile, but reads the file first. A damaged one is removed, so the next sync asks for it again. */
+    async soundBlobFile(sha) {
+      const file = this.blobFile(sha);
+      if (!file) return null;
+      const hash = createHash('sha256');
+      await pipeline(createReadStream(file), hash);
+      if (hash.digest('hex') === sha) return file;
+      rmSync(file, { force: true });
+      return null;
     },
 
     async putBlob(sha, input, maxBytes) {

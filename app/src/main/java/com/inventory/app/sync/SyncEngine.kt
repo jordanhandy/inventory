@@ -51,15 +51,23 @@ class SyncEngine(
     /** With [replaceMirror], the phone wins over whatever the mirror holds. Only the user may decide that. */
     suspend fun sync(replaceMirror: Boolean = false): SyncResult = recorded { push(it, replaceMirror) }
 
-    /** Replaces the inventory on this phone. Returns the number of files that the mirror did not have. */
-    suspend fun recover(): Int =
-        recorded { SyncResult(clock(), success = true, skippedFiles = recovery.recover(it), version = source.state().version) }.skippedFiles
+    /** Replaces the inventory on this phone. Returns the number of files that the mirror could not give back. */
+    suspend fun recover(): Int = recorded { mirror ->
+        val missing = recovery.recover(mirror)
+        val version = try {
+            // From here on, the phone that made this copy has to ask before it changes the mirror.
+            push(mirror, replaceMirror = false).version
+        } catch (_: SyncException) {
+            source.state().version // The inventory is back. The next sync tries again.
+        }
+        SyncResult(clock(), success = true, version = version, skippedFiles = missing)
+    }.skippedFiles
 
     private suspend fun push(mirror: Mirror, replaceMirror: Boolean): SyncResult {
         val there = mirror.health()
         val here = source.state()
         val replaces = there.inventoryId?.takeIf { replaceMirror || it != here.inventoryId }
-        if (replaces != null && !replaceMirror && replaces != settings.mirrorId()) {
+        if (replaces != null && !replaceMirror && (replaces != settings.mirrorId() || there.version > settings.mirrorVersion())) {
             throw SyncException(Reason.CONFLICT, "The mirror holds another inventory")
         }
         if (replaces == null && there.inventoryId != null && there.version > here.version) {
@@ -70,14 +78,31 @@ class SyncEngine(
         if (delta.inventoryId != here.inventoryId) throw SyncException(Reason.BUSY, "The inventory was restored during the sync")
 
         val missing = mirror.sendDelta(delta)
-        settings.setMirrorId(delta.inventoryId)
+        settings.setMirror(delta.inventoryId, delta.version)
         var uploaded = 0
         var skipped = 0
-        for (sha256 in missing) if (upload(mirror, sha256)) uploaded++ else skipped++
+        val failures = mutableListOf<SyncException>()
+        // Small files first, so a video that never gets through cannot hold up the photos.
+        for (sha256 in missing.sortedBy(::sizeOf)) {
+            try {
+                if (sizeOf(sha256) <= (there.maxFileBytes ?: Long.MAX_VALUE) && upload(mirror, sha256)) uploaded++ else skipped++
+            } catch (e: SyncException) {
+                if (!e.reason.retry) throw e
+                mirror.health() // Throws if the mirror is gone. Otherwise the problem is this file.
+                failures += e
+            }
+        }
+        if (failures.isNotEmpty()) {
+            val first = failures.first()
+            throw SyncException(first.reason, "${failures.size} of ${missing.size} files could not be uploaded. Everything else is on the mirror.", first)
+        }
         return SyncResult(clock(), success = true, version = delta.version, uploadedFiles = uploaded, skippedFiles = skipped)
     }
 
-    /** One bad file must not stop the others. */
+    /** Zero for a hash that is not valid or a file that is missing. */
+    private fun sizeOf(sha256: String): Long = runCatching { blobStore.fileFor(sha256).length() }.getOrDefault(0L)
+
+    /** Returns false for a file that cannot be sent at all. */
     private suspend fun upload(mirror: Mirror, sha256: String): Boolean {
         try {
             val file = blobStore.fileFor(sha256)
