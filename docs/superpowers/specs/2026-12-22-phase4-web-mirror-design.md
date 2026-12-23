@@ -1,7 +1,7 @@
 # Phase 4 Design: Self-Hosted Web Mirror
 
 **Issues:** #14, #16, #18 (Milestone 4)
-**Status:** Awaiting review
+**Status:** Approved 2026-12-22
 **Depends on:** Phase 2, for staged restore, the Keystore helper and the WorkManager setup
 
 ## Goal
