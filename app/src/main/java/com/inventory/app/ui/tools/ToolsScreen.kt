@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Refresh
@@ -53,6 +54,7 @@ fun ToolsScreen(
     viewModel: ToolsViewModel,
     onOpenLabels: () -> Unit,
     onOpenImportWizard: () -> Unit,
+    onOpenBackups: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
 
@@ -95,6 +97,15 @@ fun ToolsScreen(
                     title = "Labels Manager",
                     subtitle = "${state.labels.size} ${if (state.labels.size == 1) "label" else "labels"} — organize items with color-coded tags",
                     onClick = onOpenLabels,
+                )
+            }
+
+            item(key = "backups-card") {
+                ToolNavigationCard(
+                    icon = Icons.Rounded.Backup,
+                    title = "Backups",
+                    subtitle = "Automatic backups, encryption and restore",
+                    onClick = onOpenBackups,
                 )
             }
 

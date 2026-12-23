@@ -38,6 +38,8 @@ import com.inventory.app.ui.locations.LocationsScreen
 import com.inventory.app.ui.locations.LocationsViewModel
 import com.inventory.app.ui.server.ServerScreen
 import com.inventory.app.ui.server.ServerViewModel
+import com.inventory.app.ui.tools.BackupsScreen
+import com.inventory.app.ui.tools.BackupsViewModel
 import com.inventory.app.ui.tools.ImportWizardScreen
 import com.inventory.app.ui.tools.LabelsScreen
 import com.inventory.app.ui.tools.ToolsScreen
@@ -60,6 +62,7 @@ object Routes {
     const val ITEM_EDIT = "item/{itemId}/edit"
     const val LABELS = "tools/labels"
     const val IMPORT_WIZARD = "tools/import"
+    const val BACKUPS = "tools/backups"
 
     fun itemDetail(itemId: String): String = "item/$itemId"
     fun itemEdit(itemId: String): String = "item/$itemId/edit"
@@ -99,6 +102,8 @@ fun AppNavHost(
             importCoordinator = container.importCoordinator,
         ),
     )
+
+    val backupsViewModel: BackupsViewModel = viewModel(factory = BackupsViewModel.factory(container))
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -170,11 +175,18 @@ fun AppNavHost(
                     viewModel = toolsViewModel,
                     onOpenLabels = { navController.navigate(Routes.LABELS) },
                     onOpenImportWizard = { navController.navigate(Routes.IMPORT_WIZARD) },
+                    onOpenBackups = { navController.navigate(Routes.BACKUPS) },
                 )
             }
             composable(Routes.LABELS) {
                 LabelsScreen(
                     viewModel = toolsViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.BACKUPS) {
+                BackupsScreen(
+                    viewModel = backupsViewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
