@@ -1,10 +1,15 @@
 package com.inventory.app.ui.ask
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.viewModelScope
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.ai.AiSettingsStore
 import com.inventory.app.ai.Availability
+import com.inventory.app.ai.ChatDao
+import com.inventory.app.ai.ChatDatabase
+import com.inventory.app.ai.ChatTurn
 import com.inventory.app.ai.FakeCloud
 import com.inventory.app.ai.FakeOnDevice
 import com.inventory.app.ai.InventoryRetriever
@@ -44,6 +49,8 @@ class AskViewModelTest {
     private lateinit var db: InventoryDatabase
     private lateinit var settings: AiSettingsStore
     private lateinit var vm: AskViewModel
+    private lateinit var chats: ChatDatabase
+    private val repo = FakeInventoryRepository()
     private val local = FakeOnDevice()
     private val cloud = FakeCloud()
 
@@ -51,15 +58,21 @@ class AskViewModelTest {
         Dispatchers.setMain(Dispatchers.Unconfined)
         db = InventoryDatabase.inMemory(ApplicationProvider.getApplicationContext())
         settings = AiSettingsStore(db.syncMetaDao())
-        val repo = FakeInventoryRepository()
+        chats = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), ChatDatabase::class.java).allowMainThreadQueries().build()
         runBlocking { repo.upsertItem(Item(id = "d", name = "Drill", serialNumber = "SN-1234", createdAt = 1, updatedAt = 1)) }
-        vm = AskViewModel(AiQueryEngine(InventoryRetriever(repo), settings, listOf(local, cloud)), settings)
+        vm = newViewModel()
     }
 
+    private fun newViewModel(dao: ChatDao = chats.chatDao()) =
+        AskViewModel(AiQueryEngine(InventoryRetriever(repo), settings, listOf(local, cloud)), settings, dao, repo)
+
+    private suspend fun stopViewModel() = vm.viewModelScope.coroutineContext.job.cancelAndJoin()
+
     @After fun tearDown() {
-        runBlocking { vm.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        runBlocking { stopViewModel() }
         Dispatchers.resetMain()
         db.close()
+        chats.close()
     }
 
     private suspend fun await(match: (AskUiState) -> Boolean) = withContext(Dispatchers.Default) {
@@ -74,7 +87,7 @@ class AskViewModelTest {
         vm.ask("Where is my drill?")
         val done = answered(1).exchanges.single()
         assertEquals("It is here [#1]", done.answer)
-        assertEquals("d", done.citations.single().detail.item.id)
+        assertEquals("d", done.links.single().itemId)
         assertSame(local.prompts.single(), done.prompt)
         assertNull(done.error)
     }
@@ -145,8 +158,7 @@ class AskViewModelTest {
             override suspend fun put(entity: SyncMetaEntity) { gate.await(); db.syncMetaDao().put(entity) }
         }
         val late = AiSettingsStore(slow)
-        val repo = FakeInventoryRepository()
-        val model = AskViewModel(AiQueryEngine(InventoryRetriever(repo), late, listOf(local, cloud)), late)
+        val model = AskViewModel(AiQueryEngine(InventoryRetriever(repo), late, listOf(local, cloud)), late, chats.chatDao(), repo)
         model.selectProvider("local")
         model.ask("drill")
         delay(300)
@@ -157,9 +169,89 @@ class AskViewModelTest {
         assertEquals(1, local.prompts.size)
     }
 
-    @Test fun `clear empties the conversation`() = runBlocking {
+    @Test fun `a thread is named after its first question and comes back after a restart`() = runBlocking {
+        vm.ask("Where is my drill?"); answered(1)
+        vm.ask("How old is it?"); answered(2)
+        assertEquals("Where is my drill?", vm.uiState.value.threads.single().title)
+        stopViewModel(); vm = newViewModel()
+        val back = await { it.exchanges.size == 2 }
+        assertEquals("It is here [#1]", back.exchanges.last().answer)
+        assertEquals("d", back.exchanges.last().links.single().itemId)
+        assertEquals(back.threads.single().id, back.threadId)
+        vm.ask("And now?"); answered(3)
+        assertTrue(local.prompts.last().user.contains("How old is it?"))
+    }
+
+    @Test fun `threads keep separate histories`() = runBlocking {
+        vm.ask("drill one"); answered(1)
+        val first = vm.uiState.value.threadId!!
+        vm.newChat(); answered(0)
+        vm.ask("lamp two"); answered(1)
+        assertFalse(local.prompts.last().user.contains("drill one"))
+        vm.openThread(first)
+        assertEquals("drill one", await { it.threadId == first }.exchanges.single().question)
+        assertEquals(2, vm.uiState.value.threads.size)
+    }
+
+    @Test fun `a restored thread gives the cloud only the redacted text`() = runBlocking {
+        useCloud(); settings.update { it.copy(confirmBeforeSend = false) }
+        vm.ask("Is SN-1234 my drill?"); answered(1)
+        stopViewModel(); vm = newViewModel()
+        await { it.exchanges.size == 1 }
+        vm.ask("And the price?"); answered(2)
+        val text = cloud.prompts.last().fullText
+        assertTrue(text, text.contains("(hidden)"))
+        assertFalse(text, text.contains("SN-1234"))
+    }
+
+    @Test fun `stopped and failed answers make no thread`() = runBlocking {
+        local.chunks = flow { emit("Partly"); awaitCancellation() }
+        vm.ask("drill"); await { it.exchanges.singleOrNull()?.answer == "Partly" }
+        vm.stop(); answered(1)
+        local.available = Availability.Unavailable("no chip")
+        vm.ask("drill"); answered(2)
+        assertTrue(chats.chatDao().threads().isEmpty())
+    }
+
+    @Test fun `threads cannot change while an answer is written`() = runBlocking {
         vm.ask("drill"); answered(1)
-        vm.clear()
-        assertTrue(answered(0).exchanges.isEmpty())
+        val id = vm.uiState.value.threadId!!
+        local.chunks = flow { emit("Partly"); awaitCancellation() }
+        vm.ask("more"); await { it.exchanges.lastOrNull()?.answer == "Partly" }
+        vm.newChat(); vm.deleteThread(id); vm.deleteAllThreads()
+        assertEquals(2, vm.uiState.value.exchanges.size)
+        assertEquals(1, chats.chatDao().threads().size)
+    }
+
+    @Test fun `rename and delete`() = runBlocking {
+        vm.ask("drill"); answered(1)
+        val id = vm.uiState.value.threadId!!
+        vm.renameThread(id, "  Tools ")
+        await { it.threads.single().title == "Tools" }
+        vm.renameThread(id, " ")
+        assertEquals("Tools", vm.uiState.value.threads.single().title)
+        vm.deleteThread(id)
+        val gone = await { it.threads.isEmpty() }
+        assertTrue(gone.exchanges.isEmpty())
+        assertNull(gone.threadId)
+    }
+
+    @Test fun `an answer stays on screen when it cannot be saved`() = runBlocking {
+        val broken = object : ChatDao by chats.chatDao() {
+            override suspend fun add(turn: ChatTurn) = throw SQLiteException("disk full")
+        }
+        stopViewModel(); vm = newViewModel(broken)
+        vm.ask("drill")
+        val shown = answered(1).exchanges.single()
+        assertEquals("It is here [#1]", shown.answer)
+        assertTrue(shown.notSaved)
+        assertNull(shown.error)
+    }
+
+    @Test fun `links to deleted items are marked`() = runBlocking {
+        vm.ask("drill"); answered(1)
+        repo.deleteItem("d")
+        stopViewModel(); vm = newViewModel()
+        assertEquals(setOf("d"), await { it.exchanges.size == 1 }.missing)
     }
 }

@@ -1332,7 +1332,8 @@ input[type="radio"] {
   overflow-wrap: anywhere;
   font-size: 12px;
 }
-.ask-actions { display: flex; gap: var(--space-3); }
+.ask-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.ask-thread { width: auto; max-inline-size: 260px; }
 .ask-form { display: flex; align-items: flex-end; gap: var(--space-3); }
 .ask-form .field { flex: 1; min-inline-size: 0; }
 
