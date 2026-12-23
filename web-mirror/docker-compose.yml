@@ -1,0 +1,19 @@
+services:
+  mirror:
+    build: .
+    restart: unless-stopped
+    environment:
+      SYNC_TOKEN: ${SYNC_TOKEN:?Set SYNC_TOKEN in .env}
+      VIEW_PASSWORD: ${VIEW_PASSWORD:?Set VIEW_PASSWORD in .env}
+      MAX_DELTA_MB: ${MAX_DELTA_MB:-64}
+      MAX_FILE_MB: ${MAX_FILE_MB:-2048}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    volumes:
+      - mirror-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  mirror-data:

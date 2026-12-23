@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { HttpError } from './errors.mjs';
+import { HttpError } from './http.mjs';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -22,12 +22,28 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS attachments (
     id TEXT PRIMARY KEY, itemId TEXT NOT NULL, sha256 TEXT NOT NULL, deleted INTEGER NOT NULL, json TEXT NOT NULL
   ) STRICT;
+  CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5 (text, tokenize = 'unicode61 remove_diacritics 2');
   CREATE INDEX IF NOT EXISTS attachments_item ON attachments (itemId);
   CREATE INDEX IF NOT EXISTS attachments_sha ON attachments (sha256);
 `;
 
 /** Deleting an item leaves its attachments untouched on the phone, so both rows decide whether a file is in use. */
 const ACTIVE_FILES = 'FROM attachments a JOIN items i ON i.id = a.itemId WHERE a.deleted = 0 AND i.deleted = 0';
+
+const PAGE = 50;
+
+/** The fields that the phone's own search covers. */
+function searchText(item) {
+  const fields = [
+    item.name, item.description, item.notes, item.manufacturer, item.modelNumber, item.serialNumber, item.assetId, item.purchaseFrom,
+    ...Object.entries(item.customFields ?? {}).flat(),
+  ];
+  return fields.filter((value) => typeof value === 'string').join('\n');
+}
+
+/** Every word must start a word of the item. Quoting keeps FTS operators in the text from being read as commands. */
+const matchExpression = (text) =>
+  text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).map((word) => `"${word.replaceAll('"', '""')}"*`).join(' ');
 
 const invalid = (what) => new HttpError(400, `Invalid ${what}`, 'invalid');
 const isId = (value) => typeof value === 'string' && value.length > 0 && value.length <= 200;
@@ -96,7 +112,7 @@ export function openStore(dataDir, { now = Date.now } = {}) {
       : (current === null && delta.baseVersion === 0) ||
         (current === delta.inventoryId && delta.baseVersion <= meta('version') && delta.version >= meta('version'));
     if (!fits) throw new HttpError(409, 'The mirror holds another inventory or a newer version', 'conflict');
-    if (replacing) for (const table of ['locations', 'labels', 'items', 'item_labels', 'attachments']) db.exec(`DELETE FROM ${table}`);
+    if (replacing) for (const table of ['locations', 'labels', 'items', 'item_labels', 'attachments', 'items_fts']) db.exec(`DELETE FROM ${table}`);
   }
 
   function saveItem(item) {
@@ -104,6 +120,9 @@ export function openStore(dataDir, { now = Date.now } = {}) {
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, locationId = excluded.locationId,
            archived = excluded.archived, deleted = excluded.deleted, json = excluded.json`)
       .run(item.id, item.name, item.locationId ?? null, item.archived ? 1 : 0, item.deletedAt == null ? 0 : 1, JSON.stringify(item));
+    const { n } = sql('SELECT n FROM items WHERE id = ?').get(item.id);
+    sql('DELETE FROM items_fts WHERE rowid = ?').run(n);
+    sql('INSERT INTO items_fts (rowid, text) VALUES (?, ?)').run(n, searchText(item));
     sql('DELETE FROM item_labels WHERE itemId = ?').run(item.id);
     for (const label of item.labelIds) sql('INSERT OR IGNORE INTO item_labels VALUES (?, ?)').run(item.id, label);
   }
@@ -189,6 +208,75 @@ export function openStore(dataDir, { now = Date.now } = {}) {
       items: rows('items'),
       attachments: rows('attachments'),
     }),
+
+    status: () => ({ lastSyncedAt: meta('lastSyncedAt'), items: count('FROM items WHERE deleted = 0') }),
+
+    searchItems({ q = '', location, label, archived, offset = 0 }) {
+      const where = ['i.deleted = 0'];
+      const values = [];
+      const match = matchExpression(q);
+      if (match) { where.push('i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)'); values.push(match); }
+      if (location) {
+        // UNION drops repeats, so a damaged tree that loops still ends.
+        where.push(`i.locationId IN (WITH RECURSIVE inside (id) AS (SELECT ? UNION
+          SELECT l.id FROM locations l JOIN inside ON json_extract(l.json, '$.parentId') = inside.id) SELECT id FROM inside)`);
+        values.push(location);
+      }
+      if (label) { where.push('i.id IN (SELECT itemId FROM item_labels WHERE labelId = ?)'); values.push(label); }
+      if (archived !== 'all') where.push(`i.archived = ${archived === 'only' ? 1 : 0}`);
+      const from = `FROM items i WHERE ${where.join(' AND ')}`;
+      const found = sql(`SELECT i.json ${from} ORDER BY i.name COLLATE NOCASE, i.id LIMIT ${PAGE} OFFSET ?`).all(...values, offset);
+      return {
+        total: sql(`SELECT count(*) AS n ${from}`).get(...values).n,
+        items: found.map(({ json }) => {
+          const { id, name, description, quantity, locationId, archived: isArchived } = JSON.parse(json);
+          return { id, name, description, quantity, locationId, archived: isArchived };
+        }),
+      };
+    },
+
+    item(id) {
+      const found = sql('SELECT json FROM items WHERE id = ? AND deleted = 0').get(id);
+      if (!found) return null;
+      const item = JSON.parse(found.json);
+      const names = [];
+      const seen = new Set();
+      for (let at = item.locationId; at && !seen.has(at);) {
+        seen.add(at);
+        const place = sql('SELECT json FROM locations WHERE id = ? AND deleted = 0').get(at);
+        if (!place) break;
+        const { name, parentId } = JSON.parse(place.json);
+        names.unshift(name);
+        at = parentId;
+      }
+      return {
+        ...item,
+        path: names,
+        labels: sql('SELECT l.json FROM labels l JOIN item_labels il ON il.labelId = l.id WHERE il.itemId = ? AND l.deleted = 0 ORDER BY l.id')
+          .all(id).map((row) => JSON.parse(row.json)),
+        attachments: sql('SELECT json FROM attachments WHERE itemId = ? AND deleted = 0 ORDER BY id').all(id).map((row) => {
+          const file = JSON.parse(row.json);
+          return { ...file, available: existsSync(fileOf(file.sha256)) };
+        }).sort((a, b) => Number(b.isPrimary ?? 0) - Number(a.isPrimary ?? 0)),
+      };
+    },
+
+    locations: () => sql(`SELECT json, (SELECT count(*) FROM items i WHERE i.locationId = l.id AND i.deleted = 0 AND i.archived = 0) AS items
+      FROM locations l WHERE deleted = 0`).all().map((row) => {
+      const { id, name, parentId } = JSON.parse(row.json);
+      return { id, name, parentId: parentId ?? null, items: row.items };
+    }),
+
+    labels: () => sql('SELECT json FROM labels WHERE deleted = 0').all().map((row) => {
+      const { id, name, colorHex } = JSON.parse(row.json);
+      return { id, name, colorHex };
+    }),
+
+    /** Type and name of a file, from an attachment that uses it. */
+    fileInfo(sha) {
+      const found = sql(`SELECT a.json ${ACTIVE_FILES} AND a.sha256 = ? ORDER BY a.id LIMIT 1`).get(sha);
+      return found ? JSON.parse(found.json) : null;
+    },
 
     close: () => db.close(),
   };

@@ -1,0 +1,197 @@
+'use strict';
+// Read-only pages. All text from the inventory goes through textContent.
+
+const $ = (id) => document.getElementById(id);
+const filters = { q: '', location: '', label: '', archived: '' };
+let round = 0; // Answers to older questions are dropped.
+let shown = 0;
+
+function make(tag, properties = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children.filter((child) => child != null));
+  return element;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  if (response.status === 401 && path !== '/login') {
+    showLogin();
+    throw new Error('Log in again');
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || 'The mirror did not answer');
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function showLogin() {
+  round++;
+  if ($('item').open) $('item').close();
+  $('items').replaceChildren();
+  $('app').hidden = true;
+  $('login').hidden = false;
+  $('password').focus();
+}
+
+function showError(element, error) {
+  element.textContent = error ? error.message : '';
+  element.hidden = !error;
+}
+
+const when = (time) => new Date(time).toLocaleString();
+
+async function open() {
+  const [status, locations, labels] = await Promise.all([api('/api/status'), api('/api/locations'), api('/api/labels')]);
+  $('banner').textContent = status.lastSyncedAt
+    ? `Fallback Mirror — Last synced from Android: ${when(status.lastSyncedAt)}`
+    : 'Fallback Mirror — Not synced yet. Set up Web Sync in the Android app.';
+  $('login').hidden = true;
+  $('app').hidden = false;
+  showLocations(locations);
+  showLabels(labels);
+  await search();
+  await showItem();
+}
+
+function choice(name, id, text, count) {
+  const button = make('button', { type: 'button', textContent: text });
+  if (count) button.append(make('span', { className: 'muted', textContent: ` ${count}` }));
+  button.setAttribute('aria-pressed', String(filters[name] === id));
+  button.dataset.id = id;
+  button.addEventListener('click', () => {
+    filters[name] = id;
+    for (const other of $(`${name}s`).querySelectorAll('button')) other.setAttribute('aria-pressed', String(other.dataset.id === id));
+    search();
+  });
+  return button;
+}
+
+function showLocations(locations) {
+  const known = new Set(locations.map((place) => place.id));
+  const children = Map.groupBy(locations, (place) => (known.has(place.parentId) ? place.parentId : null));
+  const placed = new Set();
+  const level = (parent) => (children.get(parent) ?? []).filter((place) => !placed.has(place.id))
+    .sort((a, b) => a.name.localeCompare(b.name)).map((place) => {
+      placed.add(place.id);
+      const inside = level(place.id);
+      return make('li', {}, choice('location', place.id, place.name, place.items), inside.length ? make('ul', {}, ...inside) : null);
+    });
+  $('locations').replaceChildren(make('li', {}, choice('location', '', 'Anywhere')), ...level(null));
+}
+
+function showLabels(labels) {
+  const entries = labels.sort((a, b) => a.name.localeCompare(b.name)).map((label) => {
+    const button = choice('label', label.id, label.name);
+    button.prepend(dot(label.colorHex));
+    return make('li', {}, button);
+  });
+  $('labels').replaceChildren(make('li', {}, choice('label', '', 'Any label')), ...entries);
+}
+
+function dot(color) {
+  const mark = make('span', { className: 'dot' });
+  mark.style.backgroundColor = color; // An invalid color is ignored by the browser.
+  return mark;
+}
+
+async function search(more = false) {
+  const mine = ++round;
+  if (!more) shown = 0;
+  const query = new URLSearchParams({ ...filters, offset: String(shown) });
+  try {
+    const { total, items } = await api(`/api/items?${query}`);
+    if (mine !== round) return;
+    showError($('list-error'), null);
+    const entries = items.map((item) => {
+      const link = make('a', { href: `#item/${encodeURIComponent(item.id)}` },
+        make('span', { className: 'name', textContent: item.name }),
+        item.quantity === 1 ? null : make('span', { className: 'muted number', textContent: `× ${item.quantity}` }),
+        item.archived ? make('span', { className: 'muted', textContent: 'Archived' }) : null,
+        item.description ? make('span', { className: 'muted text', textContent: item.description }) : null);
+      return make('li', {}, link);
+    });
+    if (more) $('items').append(...entries); else $('items').replaceChildren(...entries);
+    shown += items.length;
+    $('count').textContent = total === 0 ? 'No items found' : `${total} ${total === 1 ? 'item' : 'items'}`;
+    $('more').hidden = shown >= total;
+  } catch (error) {
+    if (mine === round) showError($('list-error'), error);
+  }
+}
+
+function price(item) {
+  if (item.purchasePriceCents == null) return null;
+  const amount = (item.purchasePriceCents / 100).toFixed(2);
+  return `${amount} ${item.currency ?? ''}`.trim();
+}
+
+function media(file) {
+  const name = file.title || file.originalFilename;
+  if (!file.available) return make('p', { className: 'muted', textContent: `${name}: not uploaded yet` });
+  const url = `/files/${file.sha256}`;
+  if (file.kind === 'VIDEO') return make('video', { src: url, controls: true, preload: 'metadata', ariaLabel: name });
+  const link = make('a', { href: url, target: '_blank', rel: 'noopener' });
+  if (file.kind === 'PHOTO') link.append(make('img', { src: url, alt: name, loading: 'lazy' })); else link.textContent = name;
+  return link;
+}
+
+async function showItem() {
+  const id = /^#item\/(.+)$/.exec(location.hash)?.[1];
+  const dialog = $('item');
+  if (!id) return dialog.open && dialog.close();
+  $('item-title').textContent = 'Loading…';
+  $('item-body').replaceChildren();
+  if (!dialog.open) dialog.showModal();
+  try {
+    const item = await api(`/api/items/${id}`);
+    if (location.hash !== `#item/${id}`) return;
+    $('item-title').textContent = item.name;
+    const facts = [
+      ['Location', item.path.join(' › ')], ['Quantity', item.quantity], ['Labels', item.labels.map((label) => label.name).join(', ')],
+      ['Description', item.description], ['Manufacturer', item.manufacturer], ['Model', item.modelNumber], ['Serial number', item.serialNumber],
+      ['Asset ID', item.assetId], ['Price', price(item)], ['Bought from', item.purchaseFrom], ['Purchased', item.purchaseDate],
+      ['Warranty ends', item.warrantyExpiresAt], ...Object.entries(item.customFields ?? {}), ['Notes', item.notes], ['Archived', item.archived ? 'Yes' : ''],
+    ].filter(([, value]) => value != null && value !== '');
+    const list = make('dl', {}, ...facts.flatMap(([name, value]) => [make('dt', { textContent: name }), make('dd', { textContent: String(value) })]));
+    $('item-body').replaceChildren(make('div', { className: 'media' }, ...item.attachments.map(media)), list);
+  } catch (error) {
+    $('item-title').textContent = 'Item not available';
+    $('item-body').replaceChildren(make('p', { className: 'error', textContent: error.message }));
+  }
+}
+
+$('login-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.submitter ?? event.target.querySelector('button');
+  button.disabled = true;
+  try {
+    await api('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('password').value }) });
+    $('password').value = '';
+    showError($('login-error'), null);
+    await open();
+  } catch (error) {
+    showError($('login-error'), error);
+  } finally {
+    button.disabled = false;
+  }
+});
+$('logout').addEventListener('click', async () => {
+  await fetch('/logout', { method: 'POST' }).catch(() => null);
+  showLogin();
+});
+let typing;
+$('search').addEventListener('input', () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => { filters.q = $('search').value; search(); }, 200);
+});
+$('archived').addEventListener('change', () => { filters.archived = $('archived').value; search(); });
+$('more').addEventListener('click', () => search(true));
+$('item-close').addEventListener('click', () => $('item').close());
+$('item').addEventListener('close', () => {
+  $('item-body').replaceChildren(); // Stops a playing video.
+  if (location.hash) history.replaceState(null, '', location.pathname);
+});
+window.addEventListener('hashchange', showItem);
+$('filters').open = matchMedia('(min-width: 800px)').matches;
+open().catch((error) => { if ($('login').hidden) { showLogin(); showError($('login-error'), error); } });

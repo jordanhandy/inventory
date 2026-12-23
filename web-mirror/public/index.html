@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory – Fallback Mirror</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main id="login" class="login" hidden>
+    <h1>Inventory</h1>
+    <p>Fallback Mirror. Read-only.</p>
+    <form id="login-form">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Log in</button>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <p id="banner" class="banner">Fallback Mirror</p>
+    <header>
+      <h1>Inventory</h1>
+      <input id="search" type="search" placeholder="Search items" aria-label="Search items">
+      <button id="logout" type="button">Log out</button>
+    </header>
+    <div class="columns">
+      <details id="filters" class="filters">
+        <summary>Filters</summary>
+        <label for="archived">Show</label>
+        <select id="archived">
+          <option value="">Active items</option>
+          <option value="only">Archived items</option>
+          <option value="all">All items</option>
+        </select>
+        <h2 id="locations-title">Locations</h2>
+        <ul id="locations" class="tree" aria-labelledby="locations-title"></ul>
+        <h2 id="labels-title">Labels</h2>
+        <ul id="labels" class="tree" aria-labelledby="labels-title"></ul>
+      </details>
+      <main>
+        <p id="count" class="muted" role="status"></p>
+        <p id="list-error" class="error" role="alert" hidden></p>
+        <ul id="items" class="items"></ul>
+        <button id="more" type="button" hidden>Show more</button>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="item" aria-labelledby="item-title">
+    <div class="item-head">
+      <h2 id="item-title"></h2>
+      <button id="item-close" type="button">Close</button>
+    </div>
+    <div id="item-body"></div>
+  </dialog>
+</body>
+</html>
