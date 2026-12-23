@@ -1,7 +1,7 @@
 # Chat Threads Design
 
 **Issue:** #38
-**Status:** Waiting for review
+**Status:** Approved 2026-12-23
 
 ## Goal
 

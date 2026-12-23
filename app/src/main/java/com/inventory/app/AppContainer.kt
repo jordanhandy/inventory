@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.ai.AiSettingsStore
+import com.inventory.app.ai.ChatDatabase
 import com.inventory.app.ai.GeminiNanoProvider
 import com.inventory.app.ai.InventoryRetriever
 import com.inventory.app.ai.LiteRtRuntime
@@ -36,10 +37,10 @@ import com.inventory.app.sync.SyncSettingsStore
 import com.inventory.app.sync.SyncSource
 import com.inventory.app.sync.WebSyncScheduler
 import com.inventory.app.ui.theme.DisplaySettings
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import java.io.File
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -82,6 +83,7 @@ class AppContainer(context: Context) {
 
     val displaySettings = DisplaySettings(appContext)
     val searchSettings = SearchSettingsStore(database.syncMetaDao())
+    val chats = ChatDatabase.build(appContext)
     val aiSettings = AiSettingsStore(database.syncMetaDao())
     val geminiNano = GeminiNanoProvider()
     val localModel = LocalQwenProvider(

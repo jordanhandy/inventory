@@ -1,7 +1,7 @@
 # Remote Backup Destinations Design
 
 **Issue:** #41
-**Status:** Waiting for review
+**Status:** Approved 2026-12-23
 
 ## Goal
 

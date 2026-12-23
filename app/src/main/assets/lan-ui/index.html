@@ -512,7 +512,12 @@
       <section id="view-ask" class="view-panel" aria-labelledby="ask-heading" hidden>
         <div class="page-header">
           <div class="workspace-title-group"><h1 id="ask-heading" tabindex="-1">Ask AI</h1></div>
-          <button id="ask-clear-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear conversation</button>
+          <div id="ask-threads" class="ask-actions" hidden>
+            <select id="ask-thread" class="ask-thread" aria-label="Chat"></select>
+            <button id="ask-new-btn" type="button" class="btn btn-secondary btn-sm">New chat</button>
+            <button id="ask-rename-btn" type="button" class="btn btn-ghost btn-sm">Rename</button>
+            <button id="ask-delete-btn" type="button" class="btn btn-ghost btn-sm">Delete</button>
+          </div>
         </div>
         <div id="ask-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
         <p id="ask-provider" class="meta-text"></p>

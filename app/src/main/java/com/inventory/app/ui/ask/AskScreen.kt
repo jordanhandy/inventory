@@ -24,10 +24,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Stop
@@ -44,6 +45,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,13 +68,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inventory.app.ai.AiPrompt
 import com.inventory.app.ai.Availability
 import com.inventory.app.ai.MAX_QUESTION_CHARS
 import com.inventory.app.ai.OnDeviceProvider
 import com.inventory.app.ai.ProviderStatus
-import com.inventory.app.ai.numberedCitations
 
 private val EXAMPLES = listOf("What is my inventory worth?", "Which warranties end soon?", "What is my most expensive item?")
 
@@ -86,7 +89,11 @@ fun AskScreen(
     val state by viewModel.uiState.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
     var inspected by remember { mutableStateOf<AiPrompt?>(null) }
+    var showThreads by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.message) { state.message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() } }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
     // Every change can make the last entry taller: more text, an error, or the links under the answer.
@@ -101,14 +108,21 @@ fun AskScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("Ask") },
+                title = {
+                    val title = state.threads.find { it.id == state.threadId }?.title
+                    Text(title ?: "Ask", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 actions = {
                     if (state.exchanges.isNotEmpty()) {
-                        IconButton(onClick = viewModel::clear, enabled = !state.busy) {
-                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear conversation")
+                        IconButton(onClick = viewModel::newChat, enabled = !state.busy) {
+                            Icon(Icons.Rounded.Add, contentDescription = "New chat")
                         }
+                    }
+                    IconButton(onClick = { showThreads = true }, enabled = !state.busy && state.threads.isNotEmpty()) {
+                        Icon(Icons.Rounded.History, contentDescription = "Saved chats")
                     }
                 },
             )
@@ -127,7 +141,7 @@ fun AskScreen(
                 }
                 itemsIndexed(state.exchanges) { index, exchange ->
                     ExchangeView(
-                        exchange, running = state.busy && index == state.exchanges.lastIndex,
+                        exchange, state.missing, running = state.busy && index == state.exchanges.lastIndex,
                         onItemClick = onItemClick, onLocationClick = onLocationClick, onInspect = { inspected = it },
                     )
                 }
@@ -157,6 +171,16 @@ fun AskScreen(
         }
     }
 
+    if (showThreads) {
+        ThreadsSheet(
+            state.threads, state.threadId,
+            onOpen = { viewModel.openThread(it); showThreads = false },
+            onRename = viewModel::renameThread,
+            onDelete = viewModel::deleteThread,
+            onDeleteAll = { viewModel.deleteAllThreads(); showThreads = false },
+            onDismiss = { showThreads = false },
+        )
+    }
     inspected?.let { prompt ->
         AlertDialog(
             onDismissRequest = { inspected = null },
@@ -244,6 +268,7 @@ private fun Examples(enabled: Boolean, onPick: (String) -> Unit) {
 @Composable
 private fun ExchangeView(
     exchange: Exchange,
+    missing: Set<String>,
     running: Boolean,
     onItemClick: (String) -> Unit,
     onLocationClick: (String) -> Unit,
@@ -273,26 +298,30 @@ private fun ExchangeView(
             Text("Stopped before the end", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        val prompt = exchange.prompt ?: return@Column
-        if (exchange.citations.isNotEmpty()) {
+        if (exchange.notSaved) {
+            Text("This answer was not saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (exchange.links.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                numberedCitations(exchange.citations, prompt).forEach { (ref, context) ->
+                exchange.links.forEach { link ->
                     AssistChip(
-                        onClick = { onItemClick(context.detail.item.id) },
-                        label = { Text("#$ref ${context.detail.item.name}") },
+                        onClick = { onItemClick(link.itemId) },
+                        enabled = link.itemId !in missing,
+                        label = { Text("#${link.ref} ${link.name}") },
                         leadingIcon = { Icon(Icons.Rounded.Inventory2, contentDescription = "Item", Modifier.size(18.dp)) },
                     )
                 }
-                exchange.citations.mapNotNull { it.detail.location }.distinctBy { it.id }.forEach { place ->
+                exchange.links.filter { it.locationId != null }.distinctBy { it.locationId }.forEach { link ->
                     AssistChip(
-                        onClick = { onLocationClick(place.id) },
-                        label = { Text(place.name) },
+                        onClick = { onLocationClick(link.locationId!!) },
+                        enabled = link.locationId !in missing,
+                        label = { Text(link.location.orEmpty()) },
                         leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = "Location", Modifier.size(18.dp)) },
                     )
                 }
             }
         }
-        if (!running) TextButton(onClick = { onInspect(prompt) }) { Text("Inspect prompt") }
+        exchange.prompt?.let { if (!running) TextButton(onClick = { onInspect(it) }) { Text("Inspect prompt") } }
     }
 }
 

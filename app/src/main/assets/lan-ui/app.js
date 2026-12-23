@@ -1938,15 +1938,23 @@
 
   // ==================== ASK AI ====================
 
-  // Kept in memory only. A new session starts empty.
-  const ask = { turns: [], pending: null, busy: false, ready: false, round: 0 };
+  // Kept in memory only. A new session starts empty. A chat joins the list with its first answer.
+  const ask = { threads: [], thread: { title: '', turns: [] }, pending: null, busy: false, ready: false, round: 0 };
 
   function updateAskForm() {
     const locked = ask.busy || !!ask.pending || !ask.ready;
     $('ask-question').disabled = locked;
     $('ask-submit').disabled = locked;
     $('ask-submit').textContent = ask.busy ? 'Thinking…' : 'Ask';
-    $('ask-clear-btn').hidden = !$('ask-log').hasChildNodes() || ask.busy;
+    const current = ask.threads.indexOf(ask.thread);
+    $('ask-threads').hidden = ask.threads.length === 0;
+    $('ask-thread').replaceChildren(
+      ...(current < 0 ? [h('option', { value: '-1' }, 'New chat')] : []),
+      ...ask.threads.map((thread, index) => h('option', { value: String(index) }, thread.title)),
+    );
+    $('ask-thread').value = String(current);
+    for (const id of ['ask-thread', 'ask-new-btn']) $(id).disabled = ask.busy || !!ask.pending;
+    for (const id of ['ask-rename-btn', 'ask-delete-btn']) $(id).disabled = ask.busy || !!ask.pending || current < 0;
   }
 
   async function refreshAsk() {
@@ -1963,12 +1971,31 @@
   }
 
   function clearAsk() {
+    ask.threads = [];
+    openAskThread({ title: '', turns: [] });
+  }
+
+  function openAskThread(thread) {
     ask.round += 1;
-    ask.turns = [];
+    ask.thread = thread;
     ask.busy = false;
-    $('ask-log').replaceChildren();
+    $('ask-log').replaceChildren(...thread.turns.map((turn) => renderAnswer(turn.question, turn.result)));
     showAlert($('ask-error'), '');
     closeAskPreview();
+  }
+
+  function renameAskThread() {
+    const title = (window.prompt('Name of this chat', ask.thread.title) || '').trim().slice(0, 60);
+    if (!title) return;
+    ask.thread.title = title;
+    updateAskForm();
+  }
+
+  async function deleteAskThread() {
+    const thread = ask.thread;
+    if (!await confirmAction({ title: 'Delete this chat?', message: '"' + thread.title + '" cannot be brought back.', confirmLabel: 'Delete' })) return;
+    ask.threads = ask.threads.filter((other) => other !== thread);
+    openAskThread(ask.threads[0] || { title: '', turns: [] });
   }
 
   function closeAskPreview() {
@@ -1982,7 +2009,7 @@
     event.preventDefault();
     const question = $('ask-question').value.trim();
     if (!question || ask.busy || ask.pending) return;
-    runAsk(question, () => api.askAi(question, ask.turns.slice(-2)));
+    runAsk(question, () => api.askAi(question, ask.thread.turns.slice(-2).map(({ question: q, result }) => ({ question: q, answer: result.answer, sent: result.sent }))));
   }
 
   async function runAsk(question, send) {
@@ -1998,7 +2025,9 @@
         ask.pending = { question, token: result.confirmToken };
         showAskPreview(result);
       } else {
-        ask.turns.push({ question, answer: result.answer, sent: result.sent });
+        ask.thread.turns.push({ question, result });
+        ask.thread.title ||= question.slice(0, 60);
+        ask.threads = [ask.thread, ...ask.threads.filter((other) => other !== ask.thread)];
         $('ask-log').appendChild(renderAnswer(question, result));
       }
     } catch (err) {
@@ -2470,7 +2499,13 @@
       closeAskPreview();
       $('ask-question').focus();
     });
-    $('ask-clear-btn').addEventListener('click', clearAsk);
+    $('ask-thread').addEventListener('change', (e) => openAskThread(ask.threads[Number(e.target.value)] || ask.thread));
+    $('ask-new-btn').addEventListener('click', () => {
+      openAskThread({ title: '', turns: [] });
+      $('ask-question').focus();
+    });
+    $('ask-rename-btn').addEventListener('click', renameAskThread);
+    $('ask-delete-btn').addEventListener('click', deleteAskThread);
     $('backup-export-form').addEventListener('submit', checkExportPassphrase);
     $('backup-restore-form').addEventListener('submit', restoreBackup);
     $('sync-now-btn').addEventListener('click', syncNow);
