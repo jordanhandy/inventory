@@ -38,8 +38,12 @@ class LanBackups(val engine: BackupEngine, val settings: BackupSettingsStore)
 
 @Serializable
 data class BackupStatusDto(
-    val enabled: Boolean, val frequency: String, val chargingOnly: Boolean, val unmeteredOnly: Boolean,
-    val retentionCount: Int, val encrypted: Boolean, val folderConfigured: Boolean, val last: BackupLastResult?,
+    val enabled: Boolean, val frequency: String, val chargingOnly: Boolean,
+    val retentionCount: Int, val encrypted: Boolean, val destinations: Int,
+    /** How many destinations failed their last backup. */
+    val failed: Int,
+    /** The newest result of any destination. */
+    val last: BackupLastResult?,
 )
 
 @Serializable
@@ -70,10 +74,11 @@ internal fun Route.backupRoutes(backups: LanBackups, clock: () -> Long, onRestor
     route("/backups") {
         get("/status") {
             val s = backups.settings.settings()
+            val results = s.destinations.mapNotNull { backups.settings.lastResult(it.id) }
             call.respond(
                 BackupStatusDto(
-                    s.enabled, s.frequency.name, s.chargingOnly, s.unmeteredOnly, s.retentionCount,
-                    s.encrypt, s.folderUri != null, backups.settings.lastResult(),
+                    s.enabled, s.frequency.name, s.chargingOnly, s.retentionCount,
+                    s.encrypt, s.destinations.size, results.count { !it.success }, results.maxByOrNull { it.at },
                 ),
             )
         }

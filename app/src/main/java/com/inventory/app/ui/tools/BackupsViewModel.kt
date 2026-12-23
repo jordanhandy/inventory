@@ -13,8 +13,11 @@ import com.inventory.app.backup.BackupLastResult
 import com.inventory.app.backup.BackupRunner
 import com.inventory.app.backup.BackupSettings
 import com.inventory.app.backup.BackupSettingsStore
+import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.SecretStore
 import com.inventory.app.backup.backupErrorMessage
+import com.inventory.app.backup.folderName
+import com.inventory.app.backup.newBackupId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +35,10 @@ enum class RestoreState { IDLE, RUNNING, NEEDS_PASSPHRASE, WRONG_PASSPHRASE, DON
 data class BackupsUiState(
     val loaded: Boolean = false,
     val settings: BackupSettings = BackupSettings(),
-    val last: BackupLastResult? = null,
-    val backingUp: Boolean = false,
+    /** The last result of each destination, by its ID. */
+    val last: Map<String, BackupLastResult> = emptyMap(),
+    /** The ID of the destination that is being written now. */
+    val backingUp: String? = null,
     val restore: RestoreState = RestoreState.IDLE,
     val message: String? = null,
 )
@@ -44,6 +49,8 @@ class BackupsViewModel(
     private val engine: BackupEngine,
     private val secrets: SecretStore,
     private val schedule: (BackupSettings) -> Unit,
+    private val cancelJob: (String) -> Unit,
+    private val releaseFolder: (String) -> Unit = {},
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(BackupsUiState())
     val uiState: StateFlow<BackupsUiState> = _uiState.asStateFlow()
@@ -55,18 +62,31 @@ class BackupsViewModel(
 
     private suspend fun reload() {
         val settings = store.settings()
-        val last = store.lastResult()
+        val last = settings.destinations.mapNotNull { t -> store.lastResult(t.id)?.let { t.id to it } }.toMap()
         _uiState.update { it.copy(loaded = true, settings = settings, last = last) }
     }
 
     fun update(change: (BackupSettings) -> BackupSettings) = guarded("Could not save backup settings") {
         saveLock.withLock {
-            val next = change(store.settings())
+            val old = store.settings()
+            val next = change(old).let { if (it.destinations.isEmpty()) it.copy(enabled = false) else it }
+            require(next.destinations.distinctBy { it.folderUri }.size == next.destinations.size) { "That folder is already a destination" }
             store.save(next)
+            (old.destinations.map { it.id } - next.destinations.map { it.id }.toSet()).forEach { cancelJob(it); store.forget(it) }
+            (old.destinations.map { it.folderUri } - next.destinations.map { it.folderUri }.toSet()).forEach(releaseFolder)
             schedule(next)
         }
         reload()
     }
+
+    fun addFolder(uri: String, name: String = folderName(uri)) =
+        update { it.copy(destinations = it.destinations + BackupTarget(newBackupId(), name, uri)) }
+
+    fun editTarget(target: BackupTarget) =
+        update { s -> s.copy(destinations = s.destinations.map { if (it.id == target.id) target else it }) }
+
+    /** The backups that are already there stay. */
+    fun removeTarget(id: String) = update { s -> s.copy(destinations = s.destinations.filter { it.id != id }) }
 
     fun setPassphrase(value: String) {
         if (value.length < 8) {
@@ -86,21 +106,34 @@ class BackupsViewModel(
         reload()
     }
 
-    fun backUpNow() {
-        if (_uiState.value.backingUp) return
-        _uiState.update { it.copy(backingUp = true) }
+    /** Backs up to one destination, or to all of them one after another. */
+    fun backUp(id: String? = null) {
+        val targets = _uiState.value.settings.destinations.filter { id == null || it.id == id }
+        if (_uiState.value.backingUp != null || targets.isEmpty()) return
+        _uiState.update { it.copy(backingUp = targets.first().id) }
         viewModelScope.launch {
+            val failures = mutableListOf<String>()
             try {
-                runner.run(automatic = false)
-                _uiState.update { it.copy(message = "Backup finished") }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(message = backupErrorMessage(e)) }
+                for (target in targets) {
+                    _uiState.update { it.copy(backingUp = target.id) }
+                    try {
+                        runner.run(target.id, automatic = false)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures += "${target.name}: ${backupErrorMessage(e)}"
+                    }
+                    reload()
+                }
+                val summary = when {
+                    failures.isEmpty() -> "Backup finished"
+                    targets.size == 1 -> failures.single()
+                    else -> "${targets.size - failures.size} of ${targets.size} backups finished. ${failures.joinToString(" ")}"
+                }
+                _uiState.update { it.copy(message = summary) }
             } finally {
-                _uiState.update { it.copy(backingUp = false) }
+                _uiState.update { it.copy(backingUp = null) }
             }
-            reload()
         }
     }
 
@@ -147,7 +180,8 @@ class BackupsViewModel(
             initializer {
                 BackupsViewModel(
                     container.backupSettings, container.backupRunner, container.backupEngine,
-                    container.secretStore, container.backupScheduler::apply,
+                    container.secretStore, container.backupScheduler::apply, container.backupScheduler::cancel,
+                    container::releaseBackupFolder,
                 )
             }
         }

@@ -17,6 +17,7 @@ import com.inventory.app.backup.BackupEngine
 import com.inventory.app.backup.BackupRunner
 import com.inventory.app.backup.BackupScheduler
 import com.inventory.app.backup.BackupSettingsStore
+import com.inventory.app.backup.FOLDER_ACCESS
 import com.inventory.app.backup.KeystoreSecretStore
 import com.inventory.app.backup.LocalBackupEngine
 import com.inventory.app.backup.SafBackupDestination
@@ -71,9 +72,14 @@ class AppContainer(context: Context) {
     )
     val backupRunner = BackupRunner(
         backupEngine, backupSettings, secretStore,
-        { SafBackupDestination(appContext.contentResolver, Uri.parse(it)) },
+        { SafBackupDestination(appContext.contentResolver, Uri.parse(it.folderUri)) },
     )
     val backupScheduler = BackupScheduler(appContext)
+
+    fun releaseBackupFolder(uri: String) {
+        // Android throws when the access is already gone.
+        runCatching { appContext.contentResolver.releasePersistableUriPermission(Uri.parse(uri), FOLDER_ACCESS) }
+    }
 
     val syncSettings = SyncSettingsStore(database.syncMetaDao())
     val syncEngine = SyncEngine(

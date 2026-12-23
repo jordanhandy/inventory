@@ -2093,11 +2093,13 @@
     try {
       const s = await api.getBackupStatus();
       $('backup-schedule').textContent = s.enabled
-        ? (s.frequency === 'WEEKLY' ? 'Weekly' : 'Daily') + ', keeping the last ' + s.retentionCount + (s.encrypted ? ', encrypted.' : ', not encrypted.')
+        ? (s.frequency === 'WEEKLY' ? 'Weekly' : 'Daily') + ', keeping the last ' + s.retentionCount + (s.encrypted ? ', encrypted' : ', not encrypted')
+          + (s.destinations > 1 ? ', in each of ' + s.destinations + ' places.' : '.')
         : 'Off.';
       const last = s.last;
       $('backup-last').textContent = !last ? 'No backup has run yet.'
-        : new Date(last.at).toLocaleString() + (last.success ? ': succeeded, ' + formatBytes(last.sizeBytes || 0) + missingFilesText(last.missingFiles) : ': failed. ' + (last.error || ''));
+        : new Date(last.at).toLocaleString() + (last.success ? ': succeeded, ' + formatBytes(last.sizeBytes || 0) + missingFilesText(last.missingFiles) : ': failed. ' + (last.error || ''))
+        + (s.destinations > 1 && s.failed ? ' The last backup failed in ' + s.failed + ' of ' + s.destinations + ' places.' : '');
     } catch (err) {
       showAlert($('backups-error'), err?.message || 'Failed to load backup status.');
     }

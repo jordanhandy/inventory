@@ -1,11 +1,14 @@
 package com.inventory.app.backup
 
 import android.content.ContentResolver
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+
+const val FOLDER_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
 class BackupFile(val id: String, val name: String)
 
