@@ -156,8 +156,10 @@ class BackupRunnerTest {
     @Test fun `an automatic run waits for the one before it`() = runTest {
         addSecond()
         val gate = CompletableDeferred<Unit>()
-        engine.onVerify = { engine.onVerify = {}; gate.await() }
+        val started = CompletableDeferred<Unit>()
+        engine.onVerify = { engine.onVerify = {}; started.complete(Unit); gate.await() }
         val first = async { runner.run("a", automatic = true) }
+        started.await()
         val next = async { runner.run("b", automatic = true) }
         withContext(Dispatchers.Default) { delay(200) }
         assertTrue(second.files.isEmpty())
@@ -181,5 +183,16 @@ class BackupRunnerTest {
         assertEquals(5L, store.lastResult(FIRST_TARGET)!!.at)
         store.save(settings.copy(destinations = emptyList()))
         assertTrue(store.settings().destinations.isEmpty())
+    }
+
+    @Test fun `saved backups are listed newest first, whoever made them`() {
+        val names = listOf(
+            "inventory-auto-aaaaaa-20260101-020304.zip", "inventory-manual-bbbbbb-20270101-000000.invbackup",
+            "inventory-auto-aaaaaa-20260202-000000.zip.partial", "notes.txt",
+        )
+        val found = savedBackups(names.map { BackupFile(it, it) })
+        assertEquals(listOf(names[1], names[0]), found.map { it.file.name })
+        assertEquals(listOf(true, false), found.map { it.encrypted })
+        assertEquals(java.time.Instant.parse("2026-01-01T02:03:04Z").toEpochMilli(), found[1].at)
     }
 }

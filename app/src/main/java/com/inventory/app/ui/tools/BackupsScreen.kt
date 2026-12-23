@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -52,14 +55,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.inventory.app.backup.BackupFrequency
 import com.inventory.app.backup.BackupLastResult
 import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.FOLDER_ACCESS
+import com.inventory.app.backup.SavedBackup
+import com.inventory.app.backup.newBackupId
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
@@ -70,7 +80,13 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
     val resolver = LocalContext.current.contentResolver
     val snackbar = remember { SnackbarHostState() }
-    var restoreUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    // The ID of a file. It belongs to the destination restoreFrom, or is the URI of a picked file.
+    var restoreFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var restoreFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    var chooseBackup by rememberSaveable { mutableStateOf(false) }
+    // The ID of a new server while its form is open. The value stays the same when the form is tested again.
+    var newServer by rememberSaveable { mutableStateOf<String?>(null) }
+    var newServerIsRclone by rememberSaveable { mutableStateOf(false) }
     var confirmRestore by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var movingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -80,7 +96,8 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { viewModel.refresh() }
     LaunchedEffect(state.message) { state.message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() } }
-    LaunchedEffect(state.restore) { if (state.restore == RestoreState.DONE) { restoreUri = null; viewModel.endRestore() } }
+    LaunchedEffect(state.restore) { if (state.restore == RestoreState.DONE) { restoreFile = null; viewModel.endRestore() } }
+    LaunchedEffect(state.server) { if (state.server == ServerState.SAVED) { newServer = null; editing = null; viewModel.endServer() } }
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -89,20 +106,27 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             if (id == null) {
                 viewModel.addFolder(uri.toString())
             } else {
-                viewModel.update { s -> s.copy(destinations = s.destinations.map { if (it.id == id) it.copy(folderUri = uri.toString()) else it }) }
+                viewModel.update { s -> s.copy(destinations = s.destinations.map { if (it.id == id) it.copy(address = uri.toString()) else it }) }
             }
         }
     }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         viewModel.endRestore()
-        restoreUri = it
+        restoreFrom = null
+        restoreFile = it?.toString()
         confirmRestore = it != null
     }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun startRestore(passphrase: String?) {
-        val uri = restoreUri ?: return
-        viewModel.restore({ resolver.openInputStream(uri) ?: throw IOException("Could not open the backup") }, passphrase)
+        val file = restoreFile ?: return
+        val from = restoreFrom
+        val open = if (from != null) {
+            viewModel.savedBackup(from, file)
+        } else {
+            { resolver.openInputStream(Uri.parse(file)) ?: throw IOException("Could not open the backup") }
+        }
+        viewModel.restore(open, passphrase)
     }
 
     Scaffold(
@@ -121,7 +145,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             val settings = state.settings
-            if (settings.destinations.isEmpty()) Text("Add a folder to keep backups in. You can add more than one.")
+            if (settings.destinations.isEmpty()) Text("Add a folder or a server to keep backups in. You can add more than one.")
             settings.destinations.forEach { target ->
                 DestinationRow(
                     target, state.last[target.id], running = state.backingUp == target.id, enabled = !busy,
@@ -131,9 +155,11 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             Button(onClick = { viewModel.backUp() }, enabled = settings.destinations.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if (state.backingUp != null) "Backing up…" else if (settings.destinations.size > 1) "Back up all now" else "Back up now")
             }
-            OutlinedButton(onClick = { movingId = null; pickFolder.launch(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text("Add backup folder")
-            }
+            AddDestination(
+                enabled = !busy,
+                onFolder = { movingId = null; pickFolder.launch(null) },
+                onServer = { rclone -> newServerIsRclone = rclone; newServer = newBackupId() },
+            )
             HorizontalDivider()
             SettingSwitch("Automatic backups", settings.enabled, settings.destinations.isNotEmpty()) { on ->
                 if (on && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -150,7 +176,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             }
             SettingSwitch("Only while charging", settings.chargingOnly) { on -> viewModel.update { it.copy(chargingOnly = on) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Keep last ${settings.retentionCount} backups" + if (settings.destinations.size > 1) " in each folder" else "", Modifier.weight(1f))
+                Text("Keep last ${settings.retentionCount} backups" + if (settings.destinations.size > 1) " in each place" else "", Modifier.weight(1f))
                 IconButton(onClick = { viewModel.update { it.copy(retentionCount = (it.retentionCount - 1).coerceAtLeast(1)) } }) {
                     Icon(Icons.Rounded.Remove, contentDescription = "Keep fewer backups")
                 }
@@ -161,13 +187,31 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             SettingSwitch("Encrypt backups", settings.encrypt) { on -> if (on) askNewPassphrase = true else viewModel.disableEncryption() }
             if (settings.encrypt) TextButton(onClick = { askNewPassphrase = true }) { Text("Change passphrase") }
             HorizontalDivider()
-            OutlinedButton(onClick = { pickBackup.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { chooseBackup = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if (state.restore == RestoreState.RUNNING) "Restoring…" else "Restore from backup")
             }
         }
     }
 
-    state.settings.destinations.find { it.id == editing }?.let { target ->
+    val edited = state.settings.destinations.find { it.id == editing }
+    val server = newServer?.let { BackupTarget(it, "", "", unmeteredOnly = true) } ?: edited?.takeIf { it.isServer }
+    if (server != null) {
+        ServerDialog(
+            server, isNew = newServer != null, rclone = newServer != null && newServerIsRclone,
+            testing = state.server == ServerState.TESTING, error = state.serverError,
+            onSave = viewModel::saveServer,
+            onDismiss = { newServer = null; editing = null; viewModel.endServer() },
+        )
+    }
+    if (chooseBackup) {
+        ChooseBackupDialog(
+            state.settings.destinations, state.saved, state.savedError, viewModel::listBackups,
+            onChoose = { from, file -> chooseBackup = false; viewModel.endRestore(); restoreFrom = from; restoreFile = file; confirmRestore = true },
+            onPickFile = { chooseBackup = false; pickBackup.launch(arrayOf("*/*")) },
+            onDismiss = { chooseBackup = false },
+        )
+    }
+    edited?.takeIf { !it.isServer }?.let { target ->
         EditDestinationDialog(
             target,
             onSave = { viewModel.editTarget(it); editing = null },
@@ -203,14 +247,14 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
         )
     }
     val wrongPassphrase = state.restore == RestoreState.WRONG_PASSPHRASE
-    if (restoreUri != null && (state.restore == RestoreState.NEEDS_PASSPHRASE || wrongPassphrase)) {
+    if (restoreFile != null && (state.restore == RestoreState.NEEDS_PASSPHRASE || wrongPassphrase)) {
         PassphraseDialog(
             title = "Enter backup passphrase",
             text = "Use the passphrase that was set when this backup was made.",
             error = if (wrongPassphrase) "Wrong passphrase, or the backup is damaged. Your inventory was not changed." else null,
             confirmTwice = false,
             onConfirm = ::startRestore,
-            onDismiss = { restoreUri = null; viewModel.endRestore() },
+            onDismiss = { restoreFile = null; viewModel.endRestore() },
         )
     }
 }
@@ -245,6 +289,120 @@ private fun DestinationRow(
 }
 
 @Composable
+private fun AddDestination(enabled: Boolean, onFolder: () -> Unit, onServer: (rclone: Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Add destination") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Folder on this phone") }, onClick = { open = false; onFolder() })
+            DropdownMenuItem(text = { Text("WebDAV server") }, onClick = { open = false; onServer(false) })
+            DropdownMenuItem(text = { Text("rclone") }, onClick = { open = false; onServer(true) })
+        }
+    }
+}
+
+@Composable
+private fun ServerDialog(
+    target: BackupTarget,
+    isNew: Boolean,
+    rclone: Boolean,
+    testing: Boolean,
+    error: String?,
+    onSave: (BackupTarget, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by rememberSaveable(target.id) { mutableStateOf(target.name) }
+    var address by rememberSaveable(target.id) { mutableStateOf(target.address) }
+    var user by rememberSaveable(target.id) { mutableStateOf(target.user) }
+    var password by remember(target.id) { mutableStateOf("") } // Not saveable: Android would write it to disk.
+    var unmeteredOnly by rememberSaveable(target.id) { mutableStateOf(target.unmeteredOnly) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(error) { if (error != null) scroll.animateScrollTo(scroll.maxValue) }
+    AlertDialog(
+        // Keeps the buttons above the keyboard.
+        modifier = Modifier.imePadding(),
+        // A tap next to the form must not throw away what was typed.
+        properties = DialogProperties(dismissOnClickOutside = false, decorFitsSystemWindows = false),
+        onDismissRequest = onDismiss,
+        title = { Text(if (!isNew) "Edit destination" else if (rclone) "Add rclone" else "Add WebDAV server") },
+        text = {
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rclone) {
+                    Text("Run this on a computer that has rclone, with your own names and password. It must be on during backups.")
+                    SelectionContainer {
+                        Text(
+                            "rclone serve webdav remote:backups --addr :8080 --user NAME --pass PASSWORD",
+                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true, enabled = !testing,
+                    placeholder = { Text(if (rclone) "http://192.168.1.10:8080" else "https://cloud.example.com/backups") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, enabled = !testing,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
+                OutlinedTextField(password, { password = it }, label = { Text(if (isNew) "Password" else "New password") }, singleLine = true,
+                    enabled = !testing, supportingText = if (isNew) null else { { Text("Leave empty to keep the saved one") } },
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, enabled = !testing)
+                SettingSwitch("Only on unmetered Wi-Fi", unmeteredOnly, enabled = !testing) { unmeteredOnly = it }
+                Text("Each backup is sent and then read back to check it.", style = MaterialTheme.typography.bodySmall)
+                if (error != null) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(target.copy(name = name.trim(), address = address, user = user.trim(), unmeteredOnly = unmeteredOnly), password) },
+                enabled = !testing && address.isNotBlank(),
+            ) { Text(if (testing) "Testing…" else "Test and save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ChooseBackupDialog(
+    destinations: List<BackupTarget>,
+    saved: List<SavedBackup>?,
+    error: String?,
+    onOpen: (String) -> Unit,
+    onChoose: (from: String, file: String) -> Unit,
+    onPickFile: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var from by rememberSaveable { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(destinations.find { it.id == from }?.name ?: "Restore from") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (from == null) {
+                    destinations.forEach { target -> Choice(target.name) { from = target.id; onOpen(target.id) } }
+                    Choice("A file on this phone", onPickFile)
+                } else if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                } else if (saved == null) {
+                    Text("Loading…")
+                } else if (saved.isEmpty()) {
+                    Text("There are no backups here.")
+                } else {
+                    saved.forEach { backup ->
+                        val date = DateFormat.getDateTimeInstance().format(Date(backup.at))
+                        Choice(if (backup.encrypted) "$date, encrypted" else date) { onChoose(from!!, backup.file.id) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Choice(text: String, onClick: () -> Unit) {
+    Text(text, Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 14.dp))
+}
+
+@Composable
 private fun EditDestinationDialog(target: BackupTarget, onSave: (BackupTarget) -> Unit, onChangeFolder: () -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable(target.id) { mutableStateOf(target.name) }
     var unmeteredOnly by rememberSaveable(target.id) { mutableStateOf(target.unmeteredOnly) }
@@ -254,7 +412,7 @@ private fun EditDestinationDialog(target: BackupTarget, onSave: (BackupTarget) -
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                Text(Uri.parse(target.folderUri).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                Text(Uri.parse(target.address).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onChangeFolder) { Text("Change folder") }
                 SettingSwitch("Only on unmetered Wi-Fi", unmeteredOnly) { unmeteredOnly = it }
             }

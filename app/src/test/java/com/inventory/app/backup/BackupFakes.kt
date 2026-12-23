@@ -42,8 +42,8 @@ class FakeDestination(val canRename: Boolean = true) : BackupDestination {
     val files = linkedMapOf<String, ByteArray>()
     override fun list() = files.keys.map { BackupFile(it, it) }
     override fun create(name: String) = BackupFile(name, name).also { files[name] = ByteArray(0) }
-    override fun output(file: BackupFile): OutputStream = object : ByteArrayOutputStream() {
-        override fun close() { files[file.id] = toByteArray() }
+    override suspend fun write(file: BackupFile, block: suspend (OutputStream) -> Unit) {
+        files[file.id] = ByteArrayOutputStream().also { block(it) }.toByteArray()
     }
     override fun input(file: BackupFile): InputStream = ByteArrayInputStream(files.getValue(file.id))
     override fun rename(file: BackupFile, name: String): BackupFile? {

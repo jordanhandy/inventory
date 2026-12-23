@@ -38,7 +38,7 @@ internal fun requireAllowed(url: URL, resolve: (String) -> List<InetAddress> = {
     }
 }
 
-private fun isPrivate(address: InetAddress): Boolean {
+internal fun isPrivate(address: InetAddress): Boolean {
     if (address.isLoopbackAddress || address.isLinkLocalAddress) return true
     val first = address.address[0].toInt() and 0xff
     val second = address.address[1].toInt() and 0xff

@@ -17,6 +17,11 @@ import com.inventory.app.backup.BackupEngine
 import com.inventory.app.backup.BackupRunner
 import com.inventory.app.backup.BackupScheduler
 import com.inventory.app.backup.BackupSettingsStore
+import com.inventory.app.backup.BackupDestination
+import com.inventory.app.backup.BackupTarget
+import com.inventory.app.backup.WebDavDestination
+import com.inventory.app.backup.parseServerUrl
+import com.inventory.app.backup.passwordKey
 import com.inventory.app.backup.FOLDER_ACCESS
 import com.inventory.app.backup.KeystoreSecretStore
 import com.inventory.app.backup.LocalBackupEngine
@@ -71,9 +76,16 @@ class AppContainer(context: Context) {
         scope = appScope,
     )
     val backupRunner = BackupRunner(
-        backupEngine, backupSettings, secretStore,
-        { SafBackupDestination(appContext.contentResolver, Uri.parse(it.folderUri)) },
+        backupEngine, backupSettings, secretStore, { openDestination(it, secretStore.get(passwordKey(it.id))) },
     )
+
+    fun openDestination(target: BackupTarget, password: String?): BackupDestination =
+        if (target.isServer) {
+            WebDavDestination(parseServerUrl(target.address), target.user, password.orEmpty(), appContext.cacheDir)
+        } else {
+            SafBackupDestination(appContext.contentResolver, Uri.parse(target.address))
+        }
+
     val backupScheduler = BackupScheduler(appContext)
 
     fun releaseBackupFolder(uri: String) {
