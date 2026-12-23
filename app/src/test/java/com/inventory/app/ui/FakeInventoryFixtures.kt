@@ -15,6 +15,7 @@ import com.inventory.app.model.ServerSession
 import com.inventory.app.model.StorageStats
 import com.inventory.app.model.StoredBlob
 import com.inventory.app.model.ThumbnailGenerator
+import com.inventory.app.model.rankItems
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -396,7 +397,6 @@ class FakeInventoryRepository : InventoryRepository {
         attMap: Map<String, Attachment>,
     ): List<ItemDetail> {
         val includeDeleted = query.updatedSince != null
-        val terms = query.searchQuery.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         return iMap.values
             .filter { includeDeleted || it.deletedAt == null }
             .filter { query.locationId == null || it.locationId == query.locationId }
@@ -409,26 +409,11 @@ class FakeInventoryRepository : InventoryRepository {
                     query.labelId in itemLabIds && labMap[query.labelId]?.deletedAt == null
                 }
             }
-            .filter { item ->
-                if (terms.isEmpty()) true
-                else {
-                    val haystack = buildString {
-                        append(item.name).append(' ')
-                        append(item.description).append(' ')
-                        append(item.manufacturer).append(' ')
-                        append(item.modelNumber).append(' ')
-                        append(item.serialNumber).append(' ')
-                        append(item.assetId.orEmpty()).append(' ')
-                        append(item.notes).append(' ')
-                        item.customFields.entries.forEach { (k, v) -> append(k).append(' ').append(v).append(' ') }
-                    }.lowercase()
-                    terms.all { haystack.contains(it) }
-                }
-            }
             .sortedWith(compareByDescending<Item> { it.updatedAt }.thenBy { it.name })
+            .map { buildDetail(it, locMap, labMap, relMap, attMap) }
+            .let { if (query.searchQuery.isBlank()) it else rankItems(it, query.searchQuery, query.searchFields) }
             .drop(query.offset)
             .take(query.limit)
-            .map { buildDetail(it, locMap, labMap, relMap, attMap) }
     }
 
     private fun buildDetail(

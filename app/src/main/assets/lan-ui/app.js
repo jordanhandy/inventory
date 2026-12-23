@@ -6,6 +6,22 @@
   const PAGE_SIZE = 200;
   const SESSION_ID_KEY = 'inv_session_id';
   const VIEW_MODE_KEY = 'inv_view_mode';
+  const SEARCH_FIELDS_KEY = 'inv_search_fields';
+  /** Name in the API, text to show, searched by default. */
+  const SEARCH_FIELDS = [
+    ['name', 'Name', true],
+    ['description', 'Description', true],
+    ['manufacturer', 'Manufacturer', true],
+    ['modelNumber', 'Model', true],
+    ['serialNumber', 'Serial number', true],
+    ['assetId', 'Asset ID', true],
+    ['location', 'Location', true],
+    ['labels', 'Labels', true],
+    ['notes', 'Notes', true],
+    ['purchaseFrom', 'Purchased from', false],
+    ['customFields', 'Custom fields', false],
+  ];
+  const STANDARD_FIELDS = SEARCH_FIELDS.filter(([, , on]) => on).map(([key]) => key);
   const LABEL_SWATCHES = [
     '#0f6b6e', '#2563eb', '#4f46e5', '#7c3aed', '#db2777',
     '#dc2626', '#d97706', '#ca8a04', '#16a34a', '#475569',
@@ -33,6 +49,7 @@
     currentSessionId: readStorage(sessionStorage, SESSION_ID_KEY),
     activeView: 'items',
     viewMode: readStorage(localStorage, VIEW_MODE_KEY) === 'grid' ? 'grid' : 'table',
+    searchFields: savedSearchFields(),
     sidebarCollapsed: false,
     expandedLocIds: new Set(),
     expandedManagerLocIds: new Set(),
@@ -471,6 +488,7 @@
     try {
       const res = await api.listItems({
         q: state.filters.q.trim() || undefined,
+        fields: state.filters.q.trim() ? state.searchFields.join() : undefined,
         locationId: state.filters.locationId || undefined,
         labelId: state.filters.labelId || undefined,
         archived: state.filters.includeArchived ? undefined : 'false',
@@ -495,6 +513,33 @@
       if (reqSeq !== state.itemsRequestSeq || err?.status === 401) return;
       showAlert($('items-error'), err?.message || 'Failed to load items.');
     }
+  }
+
+  function savedSearchFields() {
+    const saved = (readStorage(localStorage, SEARCH_FIELDS_KEY) || '').split(',');
+    const known = SEARCH_FIELDS.map(([key]) => key).filter((key) => saved.includes(key));
+    return known.length ? known : STANDARD_FIELDS;
+  }
+
+  /** Keeps the last field on, because a search in no fields finds nothing. */
+  function renderSearchFields() {
+    const box = $('search-fields-list');
+    clear(box);
+    for (const [key, label] of SEARCH_FIELDS) {
+      const checked = state.searchFields.includes(key);
+      const input = h('input', { type: 'checkbox', value: key, checked, disabled: checked && state.searchFields.length === 1 });
+      box.appendChild(h('label', { className: 'search-field-option' }, input, label));
+    }
+    const isStandard = state.searchFields.join() === STANDARD_FIELDS.join();
+    $('search-fields').classList.toggle('is-custom', !isStandard);
+    $('search-fields-reset').disabled = isStandard;
+  }
+
+  function chooseSearchFields(fields) {
+    state.searchFields = fields;
+    writeStorage(localStorage, SEARCH_FIELDS_KEY, fields.join());
+    renderSearchFields();
+    if (state.filters.q.trim()) refreshItems();
   }
 
   function hasActiveFilters() {
@@ -1310,7 +1355,10 @@
     const stage = $('media-viewer-stage');
     clear(stage);
     if (isPhoto(att)) {
-      stage.appendChild(h('img', { src: contentSrc, alt: att.title || att.originalFilename }));
+      const img = h('img', { src: contentSrc, alt: att.title || att.originalFilename });
+      // Most browsers cannot decode HEIC. The thumbnail is always a JPEG.
+      img.addEventListener('error', () => { img.src = safeUrl(att.thumbUrl); }, { once: true });
+      stage.appendChild(img);
     } else if (att.kind === 'VIDEO') {
       const video = h('video', { controls: true, preload: 'metadata', src: contentSrc });
       stage.appendChild(video);
@@ -2240,6 +2288,24 @@
       state.filters.q = e.target.value;
       window.clearTimeout(state.searchTimer);
       state.searchTimer = window.setTimeout(() => refreshItems(), 180);
+    });
+    renderSearchFields();
+    $('search-fields-list').addEventListener('change', (e) => {
+      const key = e.target.value;
+      chooseSearchFields(SEARCH_FIELDS.map(([k]) => k).filter((k) => $('search-fields-list').querySelector(`input[value="${k}"]`).checked));
+      $('search-fields-list').querySelector(`input[value="${key}"]`).focus();
+    });
+    $('search-fields-reset').addEventListener('click', () => {
+      chooseSearchFields(STANDARD_FIELDS);
+      $('search-fields').querySelector('summary').focus();
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.composedPath().includes($('search-fields'))) $('search-fields').open = false;
+    });
+    $('search-fields').addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      $('search-fields').open = false;
+      $('search-fields').querySelector('summary').focus();
     });
     $('items-archived-toggle').addEventListener('change', (e) => {
       state.filters.includeArchived = e.target.checked;

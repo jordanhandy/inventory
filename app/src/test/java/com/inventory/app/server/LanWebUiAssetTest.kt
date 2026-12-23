@@ -8,6 +8,7 @@ import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.LocalMediaBlobStore
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.MediaMetadata
+import com.inventory.app.model.SearchField
 import com.inventory.app.model.ThumbnailGenerator
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -104,6 +105,17 @@ class LanWebUiAssetTest {
         LanUiAsset(bytes = target.readBytes(), contentType = contentType)
     }
 
+    @Test
+    fun `the web pages offer the same search fields as the app`() {
+        val pages = listOf(File(assetDir, "app.js"), File(assetDir, "../../../../../web-mirror/public/app.js")).map { it.readText() }
+        for (page in pages) {
+            for (field in SearchField.entries) {
+                val entry = "['${field.key}', '${field.label}', ${field in SearchField.STANDARD}]"
+                assertTrue("missing $entry", entry in page)
+            }
+        }
+    }
+
     private fun testServer(block: suspend ApplicationTestBuilder.() -> Unit) =
         testApplication {
             application {
@@ -144,8 +156,23 @@ class LanWebUiAssetTest {
             assertTrue("Missing web sync panel", lower.contains("sync-now-btn"))
             assertTrue("Missing Ask AI view", lower.contains("view-ask"))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
+            assertTrue("Missing SVG favicon link", html.contains("/favicon.svg"))
+            assertTrue("Missing ICO favicon link", html.contains("/favicon.ico"))
             assertTrue("Missing api.js script", html.contains("/api.js"))
             assertTrue("Missing app.js script", html.contains("/app.js"))
+        }
+
+    @Test
+    fun `favicon assets return 200 with exact Content-Type`() =
+        testServer {
+            val svg = client.get("/favicon.svg")
+            assertEquals(HttpStatusCode.OK, svg.status)
+            assertEquals("image/svg+xml", svg.headers[HttpHeaders.ContentType])
+            assertTrue(svg.bodyAsText().contains("<svg"))
+
+            val ico = client.get("/favicon.ico")
+            assertEquals(HttpStatusCode.OK, ico.status)
+            assertEquals("image/x-icon", ico.headers[HttpHeaders.ContentType])
         }
 
     @Test

@@ -22,7 +22,7 @@ const FILE_POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; objec
 
 /** SVG and HTML are missing on purpose: they can run script. */
 const INLINE = new Set([
-  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'video/mp4', 'video/webm', 'video/quicktime', 'video/3gpp', 'application/pdf',
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/avif', 'video/mp4', 'video/webm', 'video/quicktime', 'video/3gpp', 'application/pdf',
 ]);
 
 /** The first and last byte to send, null for the whole file, or undefined if the range lies outside it. */
@@ -41,6 +41,8 @@ export function createWeb({ store, viewPassword, loginDelayMs = 1_000, now = Dat
     '/': page('index.html', 'text/html; charset=utf-8'),
     '/app.js': page('app.js', 'text/javascript; charset=utf-8'),
     '/styles.css': page('styles.css', 'text/css; charset=utf-8'),
+    '/favicon.svg': page('favicon.svg', 'image/svg+xml'),
+    '/favicon.ico': page('favicon.ico', 'image/x-icon'),
   };
   const sessions = new Map();
   let waiting = 0;

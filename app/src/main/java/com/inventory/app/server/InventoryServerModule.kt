@@ -5,6 +5,7 @@ import com.inventory.app.ai.AiException
 import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.backup.BackupException
 import com.inventory.app.importer.HomeboxImportCoordinator
+import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.BulkItemAction
@@ -16,6 +17,7 @@ import com.inventory.app.model.ItemQuery
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
 import com.inventory.app.model.MediaBlobStore
+import com.inventory.app.model.SearchField
 import com.inventory.app.model.ServerSession
 import com.inventory.app.model.StoredBlob
 import com.inventory.app.model.ThumbnailGenerator
@@ -314,6 +316,7 @@ fun Application.inventoryServerModule(
                     val archived = qp["archived"]?.let(::parseBooleanQuery)
                     val query = ItemQuery(
                         searchQuery = qp["q"].orEmpty(),
+                        searchFields = parseSearchFields(qp["fields"]),
                         locationId = qp["locationId"]?.takeIf { it.isNotBlank() },
                         labelId = qp["labelId"]?.takeIf { it.isNotBlank() },
                         archived = archived,
@@ -524,14 +527,14 @@ fun Application.inventoryServerModule(
 
                     val blob = storedBlob
                         ?: throw IllegalArgumentException("Multipart file part is required")
-                    val mimeType = resolveAttachmentMimeType(declaredMimeType, originalFilename)
+                    val mimeType = sniffMimeType(blob.file) ?: resolveAttachmentMimeType(declaredMimeType, originalFilename)
                     val kind = AttachmentKind.fromMimeType(mimeType)
                     val resolvedIsPrimary = if (isPrimary) {
                         require(kind == AttachmentKind.PHOTO) { "Only photo attachments can be set as primary" }
                         true
                     } else {
                         kind == AttachmentKind.PHOTO &&
-                            repository.listAttachmentsForItem(itemId).none { it.isPrimary && it.kind == AttachmentKind.PHOTO }
+                            repository.listAttachmentsForItem(itemId).none { it.kind == AttachmentKind.PHOTO }
                     }
                     val metadata = if (thumbnailGenerator != null) {
                         try {
@@ -941,6 +944,7 @@ private val SAFE_INLINE_MIME_TYPES = setOf(
     "image/webp",
     "image/gif",
     "image/heic",
+    "image/avif",
     "application/pdf",
 )
 
@@ -1070,6 +1074,13 @@ private fun parseOffset(raw: String?): Int {
     val parsed = raw.toIntOrNull() ?: throw IllegalArgumentException("Invalid offset: $raw")
     require(parsed >= 0) { "offset must be non-negative" }
     return parsed
+}
+
+private fun parseSearchFields(raw: String?): Set<SearchField> {
+    if (raw.isNullOrBlank()) return SearchField.STANDARD
+    return raw.split(',').map { key ->
+        requireNotNull(SearchField.fromKey(key.trim())) { "Unknown search field: $key" }
+    }.toSet()
 }
 
 private fun parseBooleanQuery(raw: String): Boolean = when (raw.trim().lowercase()) {

@@ -23,6 +23,7 @@ import com.inventory.app.backup.SecretStore
 import com.inventory.app.data.InventoryDatabase
 import com.inventory.app.data.InventorySnapshotStore
 import com.inventory.app.data.RoomInventoryRepository
+import com.inventory.app.data.SearchSettingsStore
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.AndroidThumbnailGenerator
 import com.inventory.app.media.LocalMediaBlobStore
@@ -78,6 +79,7 @@ class AppContainer(context: Context) {
     )
     val webSyncScheduler = WebSyncScheduler(appContext)
 
+    val searchSettings = SearchSettingsStore(database.syncMetaDao())
     val aiSettings = AiSettingsStore(database.syncMetaDao())
     val geminiNano = GeminiNanoProvider()
     val localModel = LocalQwenProvider(

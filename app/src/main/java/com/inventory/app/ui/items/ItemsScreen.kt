@@ -19,14 +19,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.Label
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,6 +58,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -74,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -82,6 +89,7 @@ import com.inventory.app.model.ItemDetail
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
 import com.inventory.app.model.MediaBlobStore
+import com.inventory.app.model.SearchField
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +105,7 @@ fun ItemsScreen(
     var showAddLabelDialog by remember { mutableStateOf(false) }
     var showRemoveLabelDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showSearchFields by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -205,12 +214,21 @@ fun ItemsScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchQueryChange,
-                placeholder = { Text("Search name, serial, notes…") },
+                placeholder = { Text("Search items") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                    Row {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                            }
+                        }
+                        IconButton(onClick = { showSearchFields = true }) {
+                            Icon(
+                                Icons.Rounded.Tune,
+                                contentDescription = "Choose searched fields",
+                                tint = if (state.searchFields == SearchField.STANDARD) LocalContentColor.current else MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
                 },
@@ -319,6 +337,10 @@ fun ItemsScreen(
             },
             onDismiss = { showRemoveLabelDialog = false },
         )
+    }
+
+    if (showSearchFields) {
+        SearchFieldsDialog(state.searchFields, viewModel::onSearchFieldsChange) { showSearchFields = false }
     }
 
     if (showDeleteConfirm) {
@@ -736,6 +758,40 @@ private fun ItemsEmptyState(
             Text(if (hasFilters) "Clear filters" else "Add item")
         }
     }
+}
+
+@Composable
+private fun SearchFieldsDialog(selected: Set<SearchField>, onChange: (Set<SearchField>) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Search in") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SearchField.entries.forEach { field ->
+                    val checked = field in selected
+                    // The last field stays on, because a search in no fields finds nothing.
+                    val enabled = !checked || selected.size > 1
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox) {
+                                onChange(if (it) selected + field else selected - field)
+                            }
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+                        Text(field.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        dismissButton = {
+            TextButton(onClick = { onChange(SearchField.STANDARD) }, enabled = selected != SearchField.STANDARD) { Text("Use defaults") }
+        },
+    )
 }
 
 @Composable

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Inventory — LAN Workspace</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -27,9 +29,9 @@
   <section id="view-loading" class="boot-screen" aria-label="Connecting to server">
     <div class="boot-card">
       <div class="brand-mark" aria-hidden="true">
-        <svg class="icon" viewBox="0 0 24 24">
-          <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
-          <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+        <svg class="brand-icon" viewBox="0 0 256 256">
+          <path fill-rule="evenodd" d="M56 32 H158 A16 16 0 0 1 169.3 36.7 L219.3 86.7 A16 16 0 0 1 224 98 V200 A24 24 0 0 1 200 224 H56 A24 24 0 0 1 32 200 V56 A24 24 0 0 1 56 32 Z M72 64 A8 8 0 0 0 64 72 V184 A8 8 0 0 0 72 192 H184 A8 8 0 0 0 192 184 V108 A8 8 0 0 0 189.7 102.3 L153.7 66.3 A8 8 0 0 0 148 64 Z"/>
+          <path d="M106 90 H136 A12 12 0 0 1 144.5 93.5 L162.5 111.5 A12 12 0 0 1 166 120 V150 A16 16 0 0 1 150 166 H106 A16 16 0 0 1 90 150 V106 A16 16 0 0 1 106 90 Z"/>
         </svg>
       </div>
       <p class="boot-text">Checking session…</p>
@@ -41,9 +43,9 @@
     <div class="pair-card">
       <div class="pair-brand">
         <div class="brand-mark brand-mark-lg" aria-hidden="true">
-          <svg class="icon" viewBox="0 0 24 24">
-            <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
-            <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+          <svg class="brand-icon" viewBox="0 0 256 256">
+            <path fill-rule="evenodd" d="M56 32 H158 A16 16 0 0 1 169.3 36.7 L219.3 86.7 A16 16 0 0 1 224 98 V200 A24 24 0 0 1 200 224 H56 A24 24 0 0 1 32 200 V56 A24 24 0 0 1 56 32 Z M72 64 A8 8 0 0 0 64 72 V184 A8 8 0 0 0 72 192 H184 A8 8 0 0 0 192 184 V108 A8 8 0 0 0 189.7 102.3 L153.7 66.3 A8 8 0 0 0 148 64 Z"/>
+            <path d="M106 90 H136 A12 12 0 0 1 144.5 93.5 L162.5 111.5 A12 12 0 0 1 166 120 V150 A16 16 0 0 1 150 166 H106 A16 16 0 0 1 90 150 V106 A16 16 0 0 1 106 90 Z"/>
           </svg>
         </div>
         <div>
@@ -110,9 +112,9 @@
         </button>
         <div class="brand-lockup">
           <div class="brand-mark" aria-hidden="true">
-            <svg class="icon" viewBox="0 0 24 24">
-              <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
-              <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+            <svg class="brand-icon" viewBox="0 0 256 256">
+              <path fill-rule="evenodd" d="M56 32 H158 A16 16 0 0 1 169.3 36.7 L219.3 86.7 A16 16 0 0 1 224 98 V200 A24 24 0 0 1 200 224 H56 A24 24 0 0 1 32 200 V56 A24 24 0 0 1 56 32 Z M72 64 A8 8 0 0 0 64 72 V184 A8 8 0 0 0 72 192 H184 A8 8 0 0 0 192 184 V108 A8 8 0 0 0 189.7 102.3 L153.7 66.3 A8 8 0 0 0 148 64 Z"/>
+              <path d="M106 90 H136 A12 12 0 0 1 144.5 93.5 L162.5 111.5 A12 12 0 0 1 166 120 V150 A16 16 0 0 1 150 166 H106 A16 16 0 0 1 90 150 V106 A16 16 0 0 1 106 90 Z"/>
             </svg>
           </div>
           <span class="brand-name">Inventory</span>
@@ -247,8 +249,16 @@
                   <path d="m20 20-3.5-3.5"/>
                 </svg>
                 <label for="items-search" class="visually-hidden">Search items</label>
-                <input id="items-search" type="search" placeholder="Search name, serial, model, notes…" autocomplete="off">
+                <input id="items-search" type="search" placeholder="Search items" autocomplete="off">
               </div>
+
+              <details id="search-fields" class="search-fields">
+                <summary class="btn btn-secondary btn-sm">Search in</summary>
+                <div class="search-fields-menu">
+                  <div id="search-fields-list" role="group" aria-label="Searched fields"></div>
+                  <button id="search-fields-reset" type="button" class="btn btn-ghost btn-sm">Use defaults</button>
+                </div>
+              </details>
 
               <label class="archive-toggle">
                 <input id="items-archived-toggle" type="checkbox">

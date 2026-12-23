@@ -7,6 +7,7 @@ import com.inventory.app.data.RoomInventoryRepository
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.LocalMediaBlobStore
 import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.Item
 import com.inventory.app.model.MediaMetadata
 import com.inventory.app.model.ThumbnailGenerator
 import io.ktor.client.request.delete
@@ -689,6 +690,22 @@ class LanServerApiTest {
         }
 
     @Test
+    fun `search tolerates typos and looks only at the requested fields`() =
+        testServer {
+            val (token, _) = pairClient("Search")
+            repository.upsertItem(Item(id = "drill", name = "Hammer Drill", purchaseFrom = "Hardware Depot", createdAt = 1, updatedAt = 1))
+            suspend fun find(query: String) = client.get("/api/v1/items?$query") { header(HttpHeaders.Cookie, "inv_session=$token") }
+            suspend fun count(query: String) = json.parseToJsonElement(find(query).bodyAsText()).jsonObject["items"]!!.jsonArray.size
+
+            assertEquals(1, count("q=hamer"))
+            assertEquals(0, count("q=depot"))
+            assertEquals(1, count("q=depot&fields=name,purchaseFrom"))
+            assertEquals(0, count("q=hammer&fields=notes"))
+            assertEquals(1, count("q=hammer&fields="))
+            assertEquals(HttpStatusCode.BadRequest, find("q=hammer&fields=secret").status)
+        }
+
+    @Test
     fun `active content attachments serve nosniff and attachment disposition`() =
         testServer {
             val (token, _) = pairClient()
@@ -724,6 +741,9 @@ class LanServerApiTest {
             }
 
             val htmlId = upload("page.html", "text/html", "<script>alert(1)</script>".toByteArray())
+            val untypedId = upload("scan", "application/octet-stream", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
+            val untyped = repository.getAttachment(untypedId)!!
+            assertEquals(AttachmentKind.PHOTO to "image/jpeg", untyped.kind to untyped.mimeType)
             val svgId = upload("icon.svg", "image/svg+xml", "<svg onload='alert(1)'/>".toByteArray())
             val jpgId = upload("photo.jpg", "image/jpeg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
 

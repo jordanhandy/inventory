@@ -1,5 +1,6 @@
 package com.inventory.app.importer
 
+import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.ConflictMode
@@ -468,7 +469,8 @@ class HomeboxImportCoordinator(
                 )
                 return@forEachIndexed
             }
-            val mimeType = attachment.mimeType.takeUnless { it.isBlank() || it == "application/octet-stream" }
+            val mimeType = sniffMimeType(resolvedFile)
+                ?: attachment.mimeType.takeUnless { it.isBlank() || it == "application/octet-stream" }
                 ?: inferMimeType(attachment.originalFilename)
             val kind = AttachmentKind.fromMimeType(mimeType)
             val storedBlob = resolvedFile.inputStream().use { stream ->
@@ -656,7 +658,7 @@ class HomeboxImportCoordinator(
             }
 
             val existingHashesByItemId = HashMap<String, MutableSet<String>>()
-            for (staged in stagedAttachments) {
+            for ((index, staged) in stagedAttachments.withIndex()) {
                 if (staged.backup.itemHomeboxId in skippedItemHomeboxIds) continue
                 val targetItemId = targetItemIdByHomeboxId[staged.backup.itemHomeboxId] ?: continue
                 val existingHashes = existingHashesByItemId.getOrPut(targetItemId) {
@@ -675,7 +677,8 @@ class HomeboxImportCoordinator(
                         kind = staged.kind,
                         isPrimary = staged.backup.isPrimary,
                         title = staged.backup.title,
-                        createdAt = now,
+                        // Lists show the oldest photo, so photos of one import need different times.
+                        createdAt = now + index,
                         updatedAt = now,
                     ),
                 )

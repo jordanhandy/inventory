@@ -129,64 +129,6 @@ interface ItemDao {
         offset: Int,
     ): List<ItemEntity>
 
-    @Query(
-        """
-        SELECT items.* FROM items
-        JOIN items_fts ON items.rowid = items_fts.rowid
-        WHERE items_fts MATCH :ftsQuery
-          AND (:includeDeleted = 1 OR items.deletedAt IS NULL)
-          AND (:locationId IS NULL OR items.locationId = :locationId)
-          AND (:archived IS NULL OR items.archived = :archived)
-          AND (:updatedSince IS NULL OR items.syncVersion > :updatedSince)
-          AND (:labelId IS NULL OR EXISTS (
-              SELECT 1 FROM item_labels il
-              JOIN labels l ON l.id = il.labelId
-              WHERE il.itemId = items.id AND il.labelId = :labelId AND l.deletedAt IS NULL
-          ))
-        ORDER BY CASE WHEN :updatedSince IS NOT NULL THEN items.syncVersion END ASC, items.updatedAt DESC, items.name ASC
-        LIMIT :limit OFFSET :offset
-        """,
-    )
-    fun observeSearch(
-        ftsQuery: String,
-        includeDeleted: Boolean,
-        locationId: String?,
-        labelId: String?,
-        archived: Boolean?,
-        updatedSince: Long?,
-        limit: Int,
-        offset: Int,
-    ): Flow<List<ItemEntity>>
-
-    @Query(
-        """
-        SELECT items.* FROM items
-        JOIN items_fts ON items.rowid = items_fts.rowid
-        WHERE items_fts MATCH :ftsQuery
-          AND (:includeDeleted = 1 OR items.deletedAt IS NULL)
-          AND (:locationId IS NULL OR items.locationId = :locationId)
-          AND (:archived IS NULL OR items.archived = :archived)
-          AND (:updatedSince IS NULL OR items.syncVersion > :updatedSince)
-          AND (:labelId IS NULL OR EXISTS (
-              SELECT 1 FROM item_labels il
-              JOIN labels l ON l.id = il.labelId
-              WHERE il.itemId = items.id AND il.labelId = :labelId AND l.deletedAt IS NULL
-          ))
-        ORDER BY CASE WHEN :updatedSince IS NOT NULL THEN items.syncVersion END ASC, items.updatedAt DESC, items.name ASC
-        LIMIT :limit OFFSET :offset
-        """,
-    )
-    suspend fun listSearch(
-        ftsQuery: String,
-        includeDeleted: Boolean,
-        locationId: String?,
-        labelId: String?,
-        archived: Boolean?,
-        updatedSince: Long?,
-        limit: Int,
-        offset: Int,
-    ): List<ItemEntity>
-
     @Query("SELECT * FROM items WHERE syncVersion > :syncVersion ORDER BY syncVersion ASC LIMIT :limit OFFSET :offset")
     suspend fun listUpdatedSince(syncVersion: Long, limit: Int, offset: Int): List<ItemEntity>
 

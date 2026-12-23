@@ -107,6 +107,7 @@ data class ItemDetail(
 
 data class ItemQuery(
     val searchQuery: String = "",
+    val searchFields: Set<SearchField> = SearchField.STANDARD,
     val locationId: String? = null,
     val labelId: String? = null,
     val archived: Boolean? = null,

@@ -12,10 +12,13 @@ import com.inventory.app.model.Label
 import com.inventory.app.model.Location
 import com.inventory.app.model.ServerSession
 import com.inventory.app.model.StorageStats
+import com.inventory.app.model.rankItems
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -41,42 +44,32 @@ class RoomInventoryRepository(
         syncMetaDao.getValue(KEY_SYNC_VERSION)?.toLongOrNull() ?: 0L
 
     override fun observeItems(query: ItemQuery): Flow<List<ItemDetail>> {
-        val includeDeleted = query.updatedSince != null
-        val limit = query.limit.coerceAtLeast(0)
-        val offset = query.offset.coerceAtLeast(0)
-        val itemsFlow = if (query.searchQuery.isBlank()) {
+        val isSearch = query.searchQuery.isNotBlank()
+        val details = combine(
             itemDao.observeFiltered(
-                includeDeleted = includeDeleted,
+                includeDeleted = query.updatedSince != null,
                 locationId = query.locationId,
                 labelId = query.labelId,
                 archived = query.archived,
                 updatedSince = query.updatedSince,
-                limit = limit,
-                offset = offset,
-            )
-        } else {
-            val ftsQuery = sanitizeFtsQuery(query.searchQuery) ?: return flowOf(emptyList())
-            itemDao.observeSearch(
-                ftsQuery = ftsQuery,
-                includeDeleted = includeDeleted,
-                locationId = query.locationId,
-                labelId = query.labelId,
-                archived = query.archived,
-                updatedSince = query.updatedSince,
-                limit = limit,
-                offset = offset,
-            )
-        }
-
-        return combine(
-            itemsFlow,
+                limit = if (isSearch) Int.MAX_VALUE else query.limit.coerceAtLeast(0),
+                offset = if (isSearch) 0 else query.offset.coerceAtLeast(0),
+            ),
             locationDao.observeActive(),
             labelDao.observeActive(),
             itemDao.observeAllItemLabels(),
             attachmentDao.observeActive(),
         ) { items, locations, labels, crossRefs, attachments ->
-            buildItemDetails(items, locations, labels, crossRefs, attachments)
+            buildItemDetails(items, locations, labels, crossRefs, attachments).let { if (isSearch) search(it, query) else it }
         }
+        return if (isSearch) details.flowOn(Dispatchers.Default) else details
+    }
+
+    /** One page of the matches. Clients that fetch changes rely on the order of versions, all others get the best match first. */
+    private fun search(candidates: List<ItemDetail>, query: ItemQuery): List<ItemDetail> {
+        val ranked = rankItems(candidates, query.searchQuery, query.searchFields)
+        val ordered = if (query.updatedSince == null) ranked else ranked.sortedBy { it.item.syncVersion }
+        return ordered.drop(query.offset.coerceAtLeast(0)).take(query.limit.coerceAtLeast(0))
     }
 
     override fun observeItemDetail(itemId: String): Flow<ItemDetail?> =
@@ -95,40 +88,27 @@ class RoomInventoryRepository(
         }
 
     override suspend fun listItems(query: ItemQuery): List<ItemDetail> {
-        val includeDeleted = query.updatedSince != null
-        val limit = query.limit.coerceAtLeast(0)
-        val offset = query.offset.coerceAtLeast(0)
-        val items = if (query.searchQuery.isBlank()) {
-            itemDao.listFiltered(
-                includeDeleted = includeDeleted,
-                locationId = query.locationId,
-                labelId = query.labelId,
-                archived = query.archived,
-                updatedSince = query.updatedSince,
-                limit = limit,
-                offset = offset,
-            )
-        } else {
-            val ftsQuery = sanitizeFtsQuery(query.searchQuery) ?: return emptyList()
-            itemDao.listSearch(
-                ftsQuery = ftsQuery,
-                includeDeleted = includeDeleted,
-                locationId = query.locationId,
-                labelId = query.labelId,
-                archived = query.archived,
-                updatedSince = query.updatedSince,
-                limit = limit,
-                offset = offset,
-            )
-        }
+        val isSearch = query.searchQuery.isNotBlank()
+        val items = itemDao.listFiltered(
+            includeDeleted = query.updatedSince != null,
+            locationId = query.locationId,
+            labelId = query.labelId,
+            archived = query.archived,
+            updatedSince = query.updatedSince,
+            limit = if (isSearch) Int.MAX_VALUE else query.limit.coerceAtLeast(0),
+            offset = if (isSearch) 0 else query.offset.coerceAtLeast(0),
+        )
         if (items.isEmpty()) return emptyList()
 
-        val itemIds = items.map { it.id }
         val locations = locationDao.listActive()
         val labels = labelDao.listActive()
-        val crossRefs = itemIds.chunked(SQL_CHUNK_SIZE).flatMap { itemDao.listItemLabelsForItems(it) }
-        val attachments = itemIds.chunked(SQL_CHUNK_SIZE).flatMap { attachmentDao.listActiveForItems(it) }
-        return buildItemDetails(items, locations, labels, crossRefs, attachments)
+        val crossRefs = items.map { it.id }.chunked(SQL_CHUNK_SIZE).flatMap { itemDao.listItemLabelsForItems(it) }
+        val details = withContext(Dispatchers.Default) {
+            buildItemDetails(items, locations, labels, crossRefs, emptyList()).let { if (isSearch) search(it, query) else it }
+        }
+        val attachments = details.map { it.item.id }.chunked(SQL_CHUNK_SIZE).flatMap { attachmentDao.listActiveForItems(it) }
+            .groupBy({ it.itemId }, { it.toDomain() })
+        return details.map { it.copy(attachments = attachments[it.item.id].orEmpty()) }
     }
 
     override suspend fun listItemsUpdatedSince(syncVersion: Long, limit: Int, offset: Int): List<Item> =
@@ -672,11 +652,5 @@ class RoomInventoryRepository(
 
     companion object {
         private const val SQL_CHUNK_SIZE = 500
-        private val ftsTokenRegex = Regex("[\\p{L}\\p{N}_]+")
-
-        internal fun sanitizeFtsQuery(raw: String): String? {
-            val tokens = ftsTokenRegex.findAll(raw).map { "\"${it.value}\"*" }.toList()
-            return tokens.takeIf { it.isNotEmpty() }?.joinToString(" ")
-        }
     }
 }

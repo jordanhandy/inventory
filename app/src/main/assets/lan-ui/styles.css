@@ -399,14 +399,20 @@ input[type="radio"] {
   color: var(--accent-text);
   flex-shrink: 0;
 }
+.brand-mark .brand-icon {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: currentColor;
+}
 .brand-mark-lg {
   width: 44px;
   height: 44px;
   border-radius: var(--radius-md);
 }
-.brand-mark-lg .icon {
-  width: 24px;
-  height: 24px;
+.brand-mark-lg .brand-icon {
+  width: 28px;
+  height: 28px;
 }
 
 /* Boot screen */
@@ -816,6 +822,44 @@ input[type="radio"] {
 }
 .search-field input {
   padding-left: 34px;
+}
+
+.search-fields {
+  position: relative;
+}
+.search-fields summary {
+  list-style: none;
+}
+.search-fields summary::-webkit-details-marker {
+  display: none;
+}
+.search-fields.is-custom summary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.search-fields-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 220px;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.search-field-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+.search-field-option:hover {
+  background: var(--surface-hover);
 }
 
 .archive-toggle {

@@ -5,6 +5,7 @@ import com.inventory.app.model.InsufficientStorageException
 import com.inventory.app.model.Item
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
+import com.inventory.app.model.SearchField
 import com.inventory.app.ui.FakeInventoryRepository
 import com.inventory.app.ui.FakeMediaBlobStore
 import com.inventory.app.ui.FakeThumbnailGenerator
@@ -53,6 +54,8 @@ class ItemsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private var savedFields = SearchField.STANDARD
+
     private fun createViewModel(): ItemsViewModel = ItemsViewModel(
         repository = repository,
         blobStore = blobStore,
@@ -60,6 +63,8 @@ class ItemsViewModelTest {
         ioDispatcher = testDispatcher,
         clock = { 5_000L },
         idGenerator = { "gen-${++nextId}" },
+        loadSearchFields = { savedFields },
+        saveSearchFields = { savedFields = it },
     )
 
     private suspend fun seedSampleData() {
@@ -127,6 +132,28 @@ class ItemsViewModelTest {
         vm.onSearchQueryChange("Makita")
         advanceUntilIdle()
 
+        assertEquals(listOf("item-drill"), vm.uiState.value.items.map { it.item.id })
+    }
+
+    @Test
+    fun searchFields_areLoadedSavedAndKeptWhenFiltersAreCleared() = runTest(testDispatcher) {
+        seedSampleData()
+        savedFields = setOf(SearchField.NOTES)
+        val vm = createViewModel()
+        vm.onSearchQueryChange("Makita")
+        advanceUntilIdle()
+        assertEquals(setOf(SearchField.NOTES), vm.uiState.value.searchFields)
+        assertTrue(vm.uiState.value.items.isEmpty())
+
+        vm.onSearchFieldsChange(setOf(SearchField.MANUFACTURER))
+        advanceUntilIdle()
+        assertEquals(listOf("item-drill"), vm.uiState.value.items.map { it.item.id })
+        assertEquals(setOf(SearchField.MANUFACTURER), savedFields)
+
+        vm.clearFilters()
+        vm.onSearchQueryChange("Makita")
+        advanceUntilIdle()
+        assertEquals(setOf(SearchField.MANUFACTURER), vm.uiState.value.searchFields)
         assertEquals(listOf("item-drill"), vm.uiState.value.items.map { it.item.id })
     }
 
@@ -317,6 +344,20 @@ class ItemsViewModelTest {
         vm.deleteAttachment(photo.id)
         advanceUntilIdle()
         assertEquals(listOf(video.id), repository.listAttachmentsForItem("item-drill").map { it.id })
+    }
+
+    @Test
+    fun addAttachment_recognisesPhotoByContentAndKeepsTheFirstPhotoInFront() = runTest(testDispatcher) {
+        seedSampleData()
+        val vm = createViewModel()
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        val first = vm.addAttachmentFromStream("item-drill", "scan", "application/octet-stream") { jpeg.inputStream() }.getOrThrow()
+        assertEquals(AttachmentKind.PHOTO to "image/jpeg", first.kind to first.mimeType)
+
+        // Imported photos have no primary mark. A later photo must not push ahead of them.
+        repository.upsertAttachment(first.copy(isPrimary = false))
+        val second = vm.addAttachmentFromStream("item-drill", "b.jpg", "image/jpeg") { (jpeg + 1).inputStream() }.getOrThrow()
+        assertFalse(second.isPrimary)
     }
 
     @Test

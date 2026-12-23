@@ -3,6 +3,8 @@ package com.inventory.app.ui.items
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.inventory.app.data.SearchSettingsStore
+import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.BulkItemAction
@@ -13,6 +15,7 @@ import com.inventory.app.model.ItemQuery
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
 import com.inventory.app.model.MediaBlobStore
+import com.inventory.app.model.SearchField
 import com.inventory.app.model.ThumbnailGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -45,6 +48,7 @@ data class ItemsUiState(
     val locations: List<Location> = emptyList(),
     val labels: List<Label> = emptyList(),
     val searchQuery: String = "",
+    val searchFields: Set<SearchField> = SearchField.STANDARD,
     val selectedLocationId: String? = null,
     val selectedLabelId: String? = null,
     val showArchived: Boolean = false,
@@ -103,6 +107,7 @@ sealed interface ItemSaveResult {
 
 private data class ItemsFilter(
     val searchQuery: String = "",
+    val searchFields: Set<SearchField> = SearchField.STANDARD,
     val locationId: String? = null,
     val labelId: String? = null,
     val showArchived: Boolean = false,
@@ -116,6 +121,8 @@ class ItemsViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val loadSearchFields: suspend () -> Set<SearchField> = { SearchField.STANDARD },
+    private val saveSearchFields: suspend (Set<SearchField>) -> Unit = {},
 ) : ViewModel() {
     private val filterFlow = MutableStateFlow(ItemsFilter())
     private val retryTrigger = MutableStateFlow(0)
@@ -126,6 +133,12 @@ class ItemsViewModel(
 
     init {
         observeInventory()
+        viewModelScope.launch { showSearchFields(loadSearchFields()) }
+    }
+
+    private fun showSearchFields(fields: Set<SearchField>) {
+        filterFlow.update { it.copy(searchFields = fields) }
+        _uiState.update { it.copy(searchFields = fields) }
     }
 
     private fun observeInventory() {
@@ -134,6 +147,7 @@ class ItemsViewModel(
                 .flatMapLatest { filter ->
                     val query = ItemQuery(
                         searchQuery = filter.searchQuery.trim(),
+                        searchFields = filter.searchFields,
                         locationId = filter.locationId,
                         labelId = filter.labelId,
                         archived = if (filter.showArchived) null else false,
@@ -205,6 +219,11 @@ class ItemsViewModel(
         _uiState.update { it.copy(searchQuery = query) }
     }
 
+    fun onSearchFieldsChange(fields: Set<SearchField>) {
+        showSearchFields(fields)
+        viewModelScope.launch { saveSearchFields(fields) }
+    }
+
     fun onLocationFilterChange(locationId: String?) {
         filterFlow.update { it.copy(locationId = locationId) }
         _uiState.update { it.copy(selectedLocationId = locationId) }
@@ -221,7 +240,7 @@ class ItemsViewModel(
     }
 
     fun clearFilters() {
-        filterFlow.value = ItemsFilter()
+        filterFlow.update { ItemsFilter(searchFields = it.searchFields) }
         _uiState.update {
             it.copy(
                 searchQuery = "",
@@ -467,7 +486,7 @@ class ItemsViewModel(
             val storedBlob = stream.use { input ->
                 blobStore.put(input, expectedSizeBytes = expectedSizeBytes)
             }
-            val normalizedMime = mimeType.trim().ifBlank { "application/octet-stream" }
+            val normalizedMime = sniffMimeType(storedBlob.file) ?: mimeType.trim().ifBlank { "application/octet-stream" }
             val kind = AttachmentKind.fromMimeType(normalizedMime)
             val metadata = try {
                 thumbnailGenerator.generate(
@@ -483,7 +502,7 @@ class ItemsViewModel(
             }
 
             val existing = repository.listAttachmentsForItem(itemId)
-            val shouldBePrimary = kind == AttachmentKind.PHOTO && existing.none { it.isPrimary }
+            val shouldBePrimary = kind == AttachmentKind.PHOTO && existing.none { it.kind == AttachmentKind.PHOTO }
             val now = clock()
             val saved = repository.upsertAttachment(
                 Attachment(
@@ -631,6 +650,7 @@ class ItemsViewModel(
             repository: InventoryRepository,
             blobStore: MediaBlobStore,
             thumbnailGenerator: ThumbnailGenerator,
+            searchSettings: SearchSettingsStore,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -638,6 +658,8 @@ class ItemsViewModel(
                     repository = repository,
                     blobStore = blobStore,
                     thumbnailGenerator = thumbnailGenerator,
+                    loadSearchFields = searchSettings::load,
+                    saveSearchFields = searchSettings::save,
                 ) as T
         }
     }

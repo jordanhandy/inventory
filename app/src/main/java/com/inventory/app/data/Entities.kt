@@ -101,6 +101,7 @@ data class ItemEntity(
     val syncVersion: Long = 0L,
 )
 
+// ponytail: unused since search tolerates typos (model/ItemSearch.kt). Drop the table with the next schema change.
 @Entity(tableName = "items_fts")
 @Fts4(contentEntity = ItemEntity::class)
 data class ItemFtsEntity(

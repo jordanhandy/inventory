@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inventory – Fallback Mirror</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
@@ -35,6 +37,9 @@
           <option value="only">Archived items</option>
           <option value="all">All items</option>
         </select>
+        <h2 id="fields-title">Search in</h2>
+        <div id="fields" class="fields" role="group" aria-labelledby="fields-title"></div>
+        <button id="fields-reset" type="button" hidden>Use default fields</button>
         <h2 id="locations-title">Locations</h2>
         <ul id="locations" class="tree" aria-labelledby="locations-title"></ul>
         <h2 id="labels-title">Labels</h2>

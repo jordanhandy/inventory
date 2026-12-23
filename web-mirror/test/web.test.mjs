@@ -70,7 +70,7 @@ test('status feeds the banner', async (t) => {
   assert.deepEqual(await (await m.get('/api/status')).json(), { lastSyncedAt: 5_000, items: 1 });
 });
 
-test('search covers the same fields as the phone', async (t) => {
+test('search covers the standard fields, or the chosen ones', async (t) => {
   const m = await opened(t, { items: [
     item('Drill', { description: 'cordless', manufacturer: 'Makita', modelNumber: 'XPH14', serialNumber: 'ABC-123', assetId: 'A-0042' }),
     item('Saw', { notes: 'spare blade in café', purchaseFrom: 'Hammer Barn', customFields: { 'Lent to': 'Sam' } }),
@@ -78,11 +78,53 @@ test('search covers the same fields as the phone', async (t) => {
   ] });
   for (const [q, expected] of Object.entries({
     dri: ['Drill'], cordless: ['Drill'], makita: ['Drill'], xph: ['Drill'], 'abc-1': ['Drill'], 'A-0042': ['Drill'],
-    cafe: ['Saw'], 'hammer ba': ['Saw'], sam: ['Saw'], 'saw hammer': ['Saw'], 'saw makita': [], '': ['Drill', 'Saw'],
+    cafe: ['Saw'], hammer: [], 'saw blade': ['Saw'], 'saw makita': [], makitta: ['Drill'], '': ['Drill', 'Saw'],
   })) assert.deepEqual(await m.names(`q=${encodeURIComponent(q)}`), expected, q);
+  assert.deepEqual(await m.names('q=hammer&fields=name,purchaseFrom'), ['Saw']);
+  assert.deepEqual(await m.names('q=sam&fields=customFields'), ['Saw']);
+  assert.deepEqual(await m.names('q=makita&fields=name'), []);
+  assert.deepEqual(await m.names('q=makita&fields='), ['Drill']);
+  assert.equal((await m.get('/api/items?q=x&fields=secret')).status, 400);
   for (const odd of ['"', '*', 'a"b', 'NEAR(', 'AND', '- -', '(', 'name:x', '%']) {
     assert.equal((await m.get(`/api/items?q=${encodeURIComponent(odd)}`)).status, 200, odd);
   }
+});
+
+test('search finds names of locations and labels, best match first, in pages', async (t) => {
+  const m = await opened(t, {
+    locations: [row('g', { name: 'Garage' }), row('x', { name: 'Attic', deletedAt: 1 })], labels: [row('l', { name: 'Tools' })],
+    items: [
+      item('Saw', { locationId: 'g', labelIds: ['l'] }), item('Lamp', { locationId: 'x' }), item('Garage light'),
+      ...Array.from({ length: 60 }, (_, i) => item(`z${String(i).padStart(2, '0')}`, { notes: 'bolt' })),
+    ],
+  });
+  assert.deepEqual(await m.names('q=garage'), ['Garage light', 'Saw']);
+  assert.deepEqual(await m.names('q=tools'), ['Saw']);
+  assert.deepEqual(await m.names('q=attic'), []);
+  const page = await (await m.get('/api/items?q=bolt&offset=50')).json();
+  assert.deepEqual([page.total, page.items.length, page.items[0].name], [60, 10, 'z50']);
+});
+
+test('lists show the primary photo, or else the oldest', async (t) => {
+  const files = Object.fromEntries(['old', 'new', 'doc', 'chosen', 'lost'].map((name) => [name, Buffer.from(name)]));
+  const m = await opened(t, {
+    items: [item('a'), item('b'), item('c')],
+    attachments: [
+      attachment('1', 'a', files.new, { createdAt: 9 }), attachment('2', 'a', files.old, { createdAt: 5 }),
+      attachment('0', 'a', files.doc, { createdAt: 1, kind: 'DOCUMENT', mimeType: 'application/pdf' }),
+      attachment('3', 'b', files.old, { createdAt: 1 }), attachment('4', 'b', files.chosen, { createdAt: 2, isPrimary: true }),
+      attachment('5', 'c', files.lost),
+    ],
+  });
+  for (const name of ['old', 'new', 'doc', 'chosen']) await m.sync('PUT', `/blobs/${sha(files[name])}`, files[name]);
+  for (const query of ['', 'q=a']) {
+    const { items } = await (await m.get(`/api/items?${query}`)).json();
+    assert.equal(items.find((i) => i.id === 'a').photo, sha(files.old));
+  }
+  const { items } = await (await m.get('/api/items')).json();
+  assert.deepEqual(items.map((i) => i.photo), [sha(files.old), sha(files.chosen), null]);
+  const shown = await (await m.get('/api/items/a')).json();
+  assert.deepEqual(shown.attachments.map((a) => a.id), ['0', '2', '1']);
 });
 
 test('search follows later changes', async (t) => {
@@ -178,10 +220,11 @@ test('the page is self-contained and never writes HTML from data', async (t) => 
   const policy = page.headers.get('content-security-policy');
   assert.ok(policy.includes("default-src 'none'") && !policy.includes('unsafe'), policy);
   assert.ok((await page.text()).includes('Fallback Mirror'));
-  for (const [file, type] of [['app.js', 'text/javascript'], ['styles.css', 'text/css']]) {
+  for (const [file, type] of [['app.js', 'text/javascript'], ['styles.css', 'text/css'], ['favicon.svg', 'image/svg+xml'], ['favicon.ico', 'image/x-icon']]) {
     const response = await fetch(`${m.base}/${file}`);
-    assert.ok(response.headers.get('content-type').startsWith(type));
-    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(response.status, 200, file);
+    assert.ok(response.headers.get('content-type').startsWith(type), file);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff', file);
   }
   const folder = new URL('../public/', import.meta.url);
   for (const name of readdirSync(folder)) {
