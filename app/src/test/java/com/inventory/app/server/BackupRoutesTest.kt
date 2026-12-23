@@ -3,7 +3,9 @@ package com.inventory.app.server
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.inventory.app.backup.BackupException
+import com.inventory.app.backup.BackupLastResult
 import com.inventory.app.backup.BackupSettings
+import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.BackupSettingsStore
 import com.inventory.app.backup.FakeBackupEngine
 import com.inventory.app.data.InventoryDatabase
@@ -134,10 +136,12 @@ class BackupRoutesTest {
     }
 
     @Test fun `status hides the folder uri`() = testServer {
-        settings.save(BackupSettings(enabled = true, folderUri = "content://SECRET"))
+        settings.save(BackupSettings(enabled = true, destinations = listOf(BackupTarget("a", "SECRET", "content://SECRET"), BackupTarget("b", "B", "content://b"))))
+        settings.record("a", BackupLastResult(1, success = false, error = "x"))
+        settings.record("b", BackupLastResult(2, success = true))
         val body = client.get("/api/v1/backups/status") { header(HttpHeaders.Authorization, "Bearer ${token()}") }.bodyAsText()
         assertFalse(body.contains("SECRET"))
-        assertTrue(body.contains("\"folderConfigured\":true"))
+        assertTrue(body, body.contains("\"destinations\":2") && body.contains("\"failed\":1"))
     }
 
     @Test fun `export downloads an attachment with the given passphrase`() = testServer {

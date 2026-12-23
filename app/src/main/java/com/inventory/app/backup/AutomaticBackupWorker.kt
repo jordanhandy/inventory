@@ -19,6 +19,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.inventory.app.InventoryApplication
 import com.inventory.app.MainActivity
 import com.inventory.app.R
@@ -27,19 +28,23 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-private const val WORK_NAME = "automatic-backup"
+private const val TARGET_ID = "target"
+private const val TARGET_NAME = "name"
 private const val CHANNEL_ID = "backups"
 private const val PROGRESS_ID = 8746
 private const val FAILURE_ID = 8747
 
-internal fun backupRequest(settings: BackupSettings): PeriodicWorkRequest? {
-    if (!settings.enabled || settings.folderUri == null) return null
+internal fun workName(targetId: String) = if (targetId == FIRST_TARGET) "automatic-backup" else "automatic-backup-$targetId"
+
+internal fun backupRequest(settings: BackupSettings, target: BackupTarget): PeriodicWorkRequest? {
+    if (!settings.enabled) return null
     val constraints = Constraints.Builder()
         .setRequiresCharging(settings.chargingOnly)
-        .setRequiredNetworkType(if (settings.unmeteredOnly) NetworkType.UNMETERED else NetworkType.NOT_REQUIRED)
+        .setRequiredNetworkType(if (target.unmeteredOnly) NetworkType.UNMETERED else NetworkType.NOT_REQUIRED)
         .build()
     return PeriodicWorkRequestBuilder<AutomaticBackupWorker>(settings.frequency.days, TimeUnit.DAYS)
         .setConstraints(constraints)
+        .setInputData(workDataOf(TARGET_ID to target.id, TARGET_NAME to target.name))
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
         .build()
 }
@@ -47,12 +52,18 @@ internal fun backupRequest(settings: BackupSettings): PeriodicWorkRequest? {
 class BackupScheduler(private val context: Context) {
     fun apply(settings: BackupSettings) {
         val manager = WorkManager.getInstance(context)
-        val request = backupRequest(settings)
-        if (request == null) {
-            manager.cancelUniqueWork(WORK_NAME)
-        } else {
-            manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        for (target in settings.destinations) {
+            val request = backupRequest(settings, target)
+            if (request == null) {
+                cancel(target.id)
+            } else {
+                manager.enqueueUniquePeriodicWork(workName(target.id), ExistingPeriodicWorkPolicy.UPDATE, request)
+            }
         }
+    }
+
+    fun cancel(targetId: String) {
+        WorkManager.getInstance(context).cancelUniqueWork(workName(targetId))
     }
 }
 
@@ -66,13 +77,13 @@ internal fun shouldRetry(error: Exception, attempt: Int): Boolean = attempt < 2 
 class AutomaticBackupWorker(
     context: Context,
     params: WorkerParameters,
-    private val runBackup: suspend () -> Unit,
+    private val runBackup: suspend (String) -> Unit,
 ) : CoroutineWorker(context, params) {
     @Suppress("unused") // WorkManager creates the worker through this constructor.
     constructor(context: Context, params: WorkerParameters) : this(
         context,
         params,
-        { (context.applicationContext as InventoryApplication).container.backupRunner.run(automatic = true) },
+        { (context.applicationContext as InventoryApplication).container.backupRunner.run(it, automatic = true) },
     )
 
     override suspend fun doWork(): Result {
@@ -84,7 +95,8 @@ class AutomaticBackupWorker(
             Log.i("BackupWorker", "Running without foreground priority")
         }
         return try {
-            runBackup()
+            // Jobs from versions with a single folder carry no ID.
+            runBackup(inputData.getString(TARGET_ID) ?: FIRST_TARGET)
             Result.success()
         } catch (e: CancellationException) {
             // Turning the schedule off also cancels a running backup, which is not a failure.
@@ -133,6 +145,8 @@ class AutomaticBackupWorker(
         )
     }
 
-    private fun notifyFailure(message: String) =
-        manager().notify(FAILURE_ID, notification(R.string.backup_failed, message, ongoing = false))
+    private fun notifyFailure(message: String) {
+        val text = inputData.getString(TARGET_NAME)?.let { "$it: $message" } ?: message
+        manager().notify(inputData.getString(TARGET_ID), FAILURE_ID, notification(R.string.backup_failed, text, ongoing = false))
+    }
 }

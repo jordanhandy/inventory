@@ -34,19 +34,20 @@ class BackupRunner(
     private val engine: BackupEngine,
     private val store: BackupSettingsStore,
     private val secrets: SecretStore,
-    private val openFolder: (String) -> BackupDestination,
+    private val open: (BackupTarget) -> BackupDestination,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     // Verifying and renaming happen after the engine lock is released, so runs need their own lock.
     private val mutex = Mutex()
 
-    suspend fun run(automatic: Boolean): BackupLastResult = withContext(Dispatchers.IO) {
-        if (!mutex.tryLock()) throw BackupException(BackupException.Reason.BUSY, "Another backup is running")
+    /** Automatic runs wait for their turn. A person who asks for a backup hears at once that another one is running. */
+    suspend fun run(targetId: String, automatic: Boolean): BackupLastResult = withContext(Dispatchers.IO) {
+        if (automatic) mutex.lock() else if (!mutex.tryLock()) throw BackupException(BackupException.Reason.BUSY, "Another backup is running")
         try {
-            backUp(automatic).also { store.record(it) }
+            backUp(targetId, automatic).also { store.record(targetId, it) }
         } catch (e: Exception) {
             withContext(NonCancellable) {
-                store.record(BackupLastResult(clock(), success = false, error = backupErrorMessage(e)))
+                store.record(targetId, BackupLastResult(clock(), success = false, error = backupErrorMessage(e)))
             }
             throw e
         } finally {
@@ -54,9 +55,10 @@ class BackupRunner(
         }
     }
 
-    private suspend fun backUp(automatic: Boolean): BackupLastResult {
+    private suspend fun backUp(targetId: String, automatic: Boolean): BackupLastResult {
         val settings = store.settings()
-        val folder = openFolder(settings.folderUri ?: throw notConfigured("Choose a backup folder first"))
+        val target = settings.destinations.find { it.id == targetId } ?: throw notConfigured("This destination was removed")
+        val folder = open(target)
         val passphrase = if (settings.encrypt) {
             secrets.get(BACKUP_PASSPHRASE)?.toCharArray() ?: throw notConfigured("Enter the backup passphrase again")
         } else {

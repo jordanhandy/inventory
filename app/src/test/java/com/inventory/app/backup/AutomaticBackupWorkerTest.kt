@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.WorkerFactory
@@ -32,29 +33,48 @@ class AutomaticBackupWorkerTest {
         shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    private fun worker(attempt: Int = 0, run: suspend () -> Unit) =
+    private fun worker(attempt: Int = 0, input: Data = Data.EMPTY, run: suspend (String) -> Unit) =
         TestListenableWorkerBuilder<AutomaticBackupWorker>(context)
             .setRunAttemptCount(attempt)
+            .setInputData(input)
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(c: Context, name: String, p: WorkerParameters) = AutomaticBackupWorker(c, p, run)
             }).build()
 
     private fun notifications() = shadowOf(context.getSystemService(NotificationManager::class.java)).size()
 
-    @Test fun `disabled or folderless settings schedule nothing`() {
-        assertNull(backupRequest(BackupSettings(enabled = false, folderUri = "content://x")))
-        assertNull(backupRequest(BackupSettings(enabled = true, folderUri = null)))
+    private val folder = BackupTarget("a", "Folder", "content://a")
+
+    @Test fun `disabled settings schedule nothing`() {
+        assertNull(backupRequest(BackupSettings(enabled = false), folder))
     }
 
-    @Test fun `settings map to interval and constraints`() {
-        val spec = backupRequest(
-            BackupSettings(true, BackupFrequency.WEEKLY, chargingOnly = true, unmeteredOnly = true, folderUri = "content://x"),
-        )!!.workSpec
+    @Test fun `settings map to interval and constraints of each destination`() {
+        val settings = BackupSettings(true, BackupFrequency.WEEKLY, chargingOnly = true)
+        val spec = backupRequest(settings, folder.copy(unmeteredOnly = true))!!.workSpec
         assertEquals(TimeUnit.DAYS.toMillis(7), spec.intervalDuration)
         assertTrue(spec.constraints.requiresCharging())
         assertEquals(NetworkType.UNMETERED, spec.constraints.requiredNetworkType)
-        val plain = backupRequest(BackupSettings(true, folderUri = "content://x"))!!.workSpec
-        assertEquals(NetworkType.NOT_REQUIRED, plain.constraints.requiredNetworkType)
+        assertEquals(NetworkType.NOT_REQUIRED, backupRequest(settings, folder)!!.workSpec.constraints.requiredNetworkType)
+    }
+
+    @Test fun `each job backs up its own destination, and a job from an older version the first one`() = runTest {
+        val ran = mutableListOf<String>()
+        worker(input = backupRequest(BackupSettings(true), folder)!!.workSpec.input) { ran += it }.doWork()
+        worker { ran += it }.doWork()
+        assertEquals(listOf("a", FIRST_TARGET), ran)
+        assertEquals("automatic-backup", workName(FIRST_TARGET))
+        assertEquals("automatic-backup-a", workName("a"))
+    }
+
+    @Test fun `failures of two destinations are two notifications with their names`() = runTest {
+        for (name in listOf("Folder", "NAS")) {
+            val input = backupRequest(BackupSettings(true), BackupTarget(name, name, "content://$name"))!!.workSpec.input
+            worker(2, input) { throw IOException("offline") }.doWork()
+        }
+        val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.map { it.extras.getCharSequence("android.text").toString() }
+        assertEquals(2, shown.size)
+        assertTrue(shown.toString(), shown.any { it.startsWith("Folder: ") } && shown.any { it.startsWith("NAS: ") })
     }
 
     @Test fun `success returns success without a notification`() = runTest {
