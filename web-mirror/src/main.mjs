@@ -11,7 +11,7 @@ try {
 }
 const store = openStore(config.dataDir);
 const server = createServer({ store, ...config });
-server.listen(config.port, () => console.log(`Inventory mirror is listening on port ${config.port}`));
+server.listen(config.port, () => console.log(`Catalogic mirror is listening on port ${config.port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
     server.close(() => { store.close(); process.exit(0); });

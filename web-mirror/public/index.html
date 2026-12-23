@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Inventory – Fallback Mirror</title>
+  <title>Catalogic – Fallback Mirror</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="stylesheet" href="/styles.css">
@@ -11,7 +11,7 @@
 </head>
 <body>
   <main id="login" class="login" hidden>
-    <h1>Inventory</h1>
+    <h1>Catalogic</h1>
     <p>Fallback Mirror. Read-only.</p>
     <form id="login-form">
       <label for="password">Password</label>
@@ -24,8 +24,9 @@
   <div id="app" hidden>
     <p id="banner" class="banner">Fallback Mirror</p>
     <header>
-      <h1>Inventory</h1>
+      <h1>Catalogic</h1>
       <input id="search" type="search" placeholder="Search items" aria-label="Search items">
+      <select id="theme" aria-label="Theme"><option value="">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
       <button id="logout" type="button">Log out</button>
     </header>
     <div class="columns">

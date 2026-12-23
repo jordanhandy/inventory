@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Inventory</string>
+    <string name="app_name">Catalogic</string>
     <string name="lan_server_channel_name">LAN Server</string>
     <string name="lan_server_channel_desc">Shows when the local network inventory server is running</string>
-    <string name="lan_server_notification_title">Inventory LAN Server</string>
+    <string name="lan_server_notification_title">Catalogic LAN Server</string>
     <string name="lan_server_starting">Starting local server…</string>
     <string name="lan_server_no_wifi">Running — connect to Wi-Fi for LAN access</string>
     <string name="lan_server_stop_action">Stop Server</string>
     <string name="backup_channel_name">Backups</string>
     <string name="backup_running">Backing up inventory</string>
-    <string name="backup_failed">Inventory backup failed</string>
+    <string name="backup_failed">Catalogic backup failed</string>
 </resources>

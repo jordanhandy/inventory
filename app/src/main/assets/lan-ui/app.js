@@ -1,4 +1,4 @@
-/* Inventory LAN Web UI — offline desktop client, XSS-safe DOM rendering */
+/* Catalogic LAN Web UI — offline desktop client, XSS-safe DOM rendering */
 (function () {
   'use strict';
 
@@ -6,6 +6,7 @@
   const PAGE_SIZE = 200;
   const SESSION_ID_KEY = 'inv_session_id';
   const VIEW_MODE_KEY = 'inv_view_mode';
+  const THEME_KEY = 'inv_theme';
   const SEARCH_FIELDS_KEY = 'inv_search_fields';
   /** Name in the API, text to show, searched by default. */
   const SEARCH_FIELDS = [
@@ -366,7 +367,7 @@
     $('view-loading').hidden = true;
     $('app-shell').hidden = true;
     $('view-pair').hidden = false;
-    document.title = 'Pair Device — Inventory LAN';
+    document.title = 'Pair Device — Catalogic LAN';
     showAlert($('pair-error'), message);
     $('pair-pin').focus();
   }
@@ -412,6 +413,18 @@
     state.lockoutTimer = window.setInterval(tick, 1000);
   }
 
+  /** An empty choice follows the system. */
+  function applyTheme(choice) {
+    const theme = ['light', 'dark'].includes(choice) ? choice : '';
+    document.documentElement.style.colorScheme = theme;
+    $('theme-select').value = theme;
+  }
+  applyTheme(readStorage(localStorage, THEME_KEY));
+  $('theme-select').addEventListener('change', (event) => {
+    writeStorage(localStorage, THEME_KEY, event.target.value);
+    applyTheme(event.target.value);
+  });
+
   function switchView(viewName, { loadData = true } = {}) {
     const valid = ['items', 'locations', 'labels', 'ask', 'import', 'backups', 'sessions'];
     const next = valid.includes(viewName) ? viewName : 'items';
@@ -426,7 +439,7 @@
       backups: 'Backups',
       sessions: 'Storage & Sessions',
     };
-    document.title = titleMap[next] + ' — Inventory LAN';
+    document.title = titleMap[next] + ' — Catalogic LAN';
 
     for (const name of valid) {
       $('view-' + name).hidden = name !== next;

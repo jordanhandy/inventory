@@ -35,6 +35,7 @@ import com.inventory.app.sync.SyncEngine
 import com.inventory.app.sync.SyncSettingsStore
 import com.inventory.app.sync.SyncSource
 import com.inventory.app.sync.WebSyncScheduler
+import com.inventory.app.ui.theme.DisplaySettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,6 +80,7 @@ class AppContainer(context: Context) {
     )
     val webSyncScheduler = WebSyncScheduler(appContext)
 
+    val displaySettings = DisplaySettings(appContext)
     val searchSettings = SearchSettingsStore(database.syncMetaDao())
     val aiSettings = AiSettingsStore(database.syncMetaDao())
     val geminiNano = GeminiNanoProvider()

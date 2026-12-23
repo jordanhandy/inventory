@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">Inventory</title>
-  <rect x="0" y="0" width="256" height="256" rx="56" fill="#0F6B6E"/>
-  <g transform="translate(24 24) scale(0.8125)">
-    <path fill="#FFFFFF" fill-rule="evenodd" d="M56 32 H158 A16 16 0 0 1 169.3 36.7 L219.3 86.7 A16 16 0 0 1 224 98 V200 A24 24 0 0 1 200 224 H56 A24 24 0 0 1 32 200 V56 A24 24 0 0 1 56 32 Z M72 64 A8 8 0 0 0 64 72 V184 A8 8 0 0 0 72 192 H184 A8 8 0 0 0 192 184 V108 A8 8 0 0 0 189.7 102.3 L153.7 66.3 A8 8 0 0 0 148 64 Z"/>
-    <path fill="#FFFFFF" d="M106 90 H136 A12 12 0 0 1 144.5 93.5 L162.5 111.5 A12 12 0 0 1 166 120 V150 A16 16 0 0 1 150 166 H106 A16 16 0 0 1 90 150 V106 A16 16 0 0 1 106 90 Z"/>
+  <title id="title">Catalogic</title>
+  <rect width="256" height="256" rx="56" fill="#0F6B6E"/>
+  <g transform="translate(24 24) scale(0.8125)" fill="#FFFFFF">
+    <path d="M112 24H220A12 12 0 0 1 232 36V60A12 12 0 0 1 220 72H112A40 40 0 0 0 72 112V144A40 40 0 0 0 112 184H220A12 12 0 0 1 232 196V220A12 12 0 0 1 220 232H112A88 88 0 0 1 24 144V112A88 88 0 0 1 112 24Z"/>
+    <path d="M148 92H196A12 12 0 0 1 208 104V152A12 12 0 0 1 196 164H148A12 12 0 0 1 136 152V104A12 12 0 0 1 148 92Z"/>
   </g>
 </svg>

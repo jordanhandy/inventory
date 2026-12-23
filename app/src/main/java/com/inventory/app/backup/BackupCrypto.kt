@@ -114,7 +114,7 @@ fun openBackupStream(input: InputStream, passphrase: CharArray?): InputStream {
         return DecryptingInputStream(source, passphrase)
     }
     if (magic.size >= 2 && magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()) return source
-    throw BackupException(BackupException.Reason.NOT_A_BACKUP, "This file is not an Inventory backup")
+    throw BackupException(BackupException.Reason.NOT_A_BACKUP, "This file is not a Catalogic backup")
 }
 
 private class DecryptingInputStream(private val source: BufferedInputStream, passphrase: CharArray) : InputStream() {

@@ -1,3 +1,4 @@
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -60,6 +61,42 @@ kotlin {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+/** Copies the notices that prebuilt libraries carry into the app, because Android leaves them out of the APK. */
+abstract class CopyLibraryNotices : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val libraries: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = outputDir.get().asFile.apply { deleteRecursively() }.resolve("licenses/bundled").apply { mkdirs() }
+        val seen = mutableSetOf<String>()
+        for (library in libraries.files.sortedBy { it.name }) {
+            val text = ZipFile(library).use { zip ->
+                listOf("LICENSE", "THIRD_PARTY_NOTICE.txt", "third_party_licenses.txt").mapNotNull(zip::getEntry)
+                    .joinToString("\n\n") { entry -> zip.getInputStream(entry).use { it.readBytes().decodeToString() } }
+            }
+            if (text.isNotBlank() && seen.add(text)) target.resolve("${library.nameWithoutExtension}.txt").writeText(text)
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<CopyLibraryNotices>("copy${variant.name.replaceFirstChar(Char::uppercase)}LibraryNotices") {
+            libraries.from(
+                variant.runtimeConfiguration.incoming.artifactView {
+                    attributes { attribute(Attribute.of("artifactType", String::class.java), "aar") }
+                    lenient(true)
+                }.files.filter { it.extension == "aar" },
+            )
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, CopyLibraryNotices::outputDir)
+    }
 }
 
 dependencies {

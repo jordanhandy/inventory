@@ -155,11 +155,24 @@ class LanWebUiAssetTest {
             assertTrue("Missing backups view", lower.contains("view-backups"))
             assertTrue("Missing web sync panel", lower.contains("sync-now-btn"))
             assertTrue("Missing Ask AI view", lower.contains("view-ask"))
+            assertTrue("Missing theme choice", lower.contains("""<select id="theme-select""""))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing SVG favicon link", html.contains("/favicon.svg"))
             assertTrue("Missing ICO favicon link", html.contains("/favicon.ico"))
             assertTrue("Missing api.js script", html.contains("/api.js"))
             assertTrue("Missing app.js script", html.contains("/app.js"))
+        }
+
+    @Test
+    fun `pages carry the Catalogic name`() =
+        testServer {
+            val html = client.get("/").bodyAsText()
+            assertTrue(html.contains("<title>Catalogic — LAN Workspace</title>"))
+            assertTrue(html.contains("""<span class="brand-name">Catalogic</span>"""))
+            assertTrue(html.contains("<h1>Catalogic LAN</h1>"))
+            val script = client.get("/app.js").bodyAsText()
+            assertFalse("Old name in a page title", script.contains("— Inventory LAN'"))
+            assertTrue(client.get("/favicon.svg").bodyAsText().contains("Catalogic"))
         }
 
     @Test
