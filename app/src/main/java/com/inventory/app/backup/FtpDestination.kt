@@ -124,24 +124,29 @@ class FtpDestination(
         ftp.defaultTimeout = 60_000
         ftp.dataTimeout = Duration.ofSeconds(60)
         ftp.isUseEPSVwithIPv4 = true // Works behind address translation, because the reply has no address.
-        try {
-            ftp.connect(address.host, address.port ?: FTP.DEFAULT_PORT)
-        } catch (e: SSLException) {
-            if (e is SSLHandshakeException || e is SSLPeerUnverifiedException || FTPReply.isPositiveCompletion(ftp.replyCode)) throw e
-            throw BackupServerException("The server does not offer an encrypted connection (FTPS)", cause = e)
-        }
+        encrypting(ftp) { ftp.connect(address.host, address.port ?: FTP.DEFAULT_PORT) }
         if (!FTPReply.isPositiveCompletion(ftp.replyCode)) throw refused(ftp)
         ftp.soTimeout = 120_000 // Servers may check a large upload before they answer.
         if (!ftp.login(user.ifEmpty { "anonymous" }, password)) throw BackupServerException("The server refused the user name or password")
         if (ftp is FTPSClient) {
-            ftp.execPBSZ(0)
-            ftp.execPROT("P") // Encrypts the files too. Throws when the server refuses.
+            encrypting(ftp) {
+                ftp.execPBSZ(0)
+                ftp.execPROT("P") // Encrypts the files too.
+            }
         }
         ftp.enterLocalPassiveMode()
         if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) throw refused(ftp)
         if (address.path.isNotEmpty() && !ftp.changeWorkingDirectory(address.path)) {
             throw BackupServerException("The folder does not exist on the server")
         }
+    }
+
+    /** Commons Net reports a refused command as an [SSLException] too, so the last reply tells it from a TLS problem. */
+    private inline fun encrypting(ftp: FTPClient, step: () -> Unit) = try {
+        step()
+    } catch (e: SSLException) {
+        if (e is SSLHandshakeException || e is SSLPeerUnverifiedException || FTPReply.isPositiveCompletion(ftp.replyCode)) throw e
+        throw BackupServerException("The server does not offer an encrypted connection (FTPS)", cause = e)
     }
 
     private fun refused(ftp: FTPClient) = when (val code = ftp.replyCode) {
