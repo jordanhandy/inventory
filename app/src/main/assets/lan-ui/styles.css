@@ -1268,6 +1268,26 @@ input[type="radio"] {
   border-color: var(--text);
 }
 
+/* Ask AI */
+.ask-log { display: flex; flex-direction: column; gap: var(--space-4); }
+.ask-turn { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
+.ask-turn h2 { font-size: 14px; margin: 0; }
+.ask-turn p { margin: 0; }
+.ask-turn .chip-bar:empty { display: none; }
+.ask-turn .filter-chip { cursor: pointer; }
+.ask-answer { white-space: pre-wrap; overflow-wrap: anywhere; max-inline-size: 70ch; text-wrap: pretty; }
+.ask-prompt {
+  margin: 0;
+  max-block-size: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.ask-actions { display: flex; gap: var(--space-3); }
+.ask-form { display: flex; align-items: flex-end; gap: var(--space-3); }
+.ask-form .field { flex: 1; min-inline-size: 0; }
+
 /* Stats & Import */
 .import-card {
   padding: var(--space-5);

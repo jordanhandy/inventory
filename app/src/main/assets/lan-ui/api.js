@@ -196,6 +196,18 @@
       return request('/labels/' + enc(id), { method: 'DELETE' });
     },
 
+    getAiProviders() {
+      return request('/ai/providers');
+    },
+
+    askAi(question, history) {
+      return request('/ai/query', { method: 'POST', body: { question, history } });
+    },
+
+    sendAiPreview(confirmToken) {
+      return request('/ai/query', { method: 'POST', body: { confirmToken } });
+    },
+
     getBackupStatus() {
       return request('/backups/status');
     },

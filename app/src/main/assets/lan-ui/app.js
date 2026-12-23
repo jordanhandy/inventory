@@ -342,6 +342,7 @@
 
   function showPairScreen(message = '') {
     closeAllDialogs();
+    clearAsk();
     state.authenticated = false;
     state.currentSessionId = '';
     writeStorage(sessionStorage, SESSION_ID_KEY, '');
@@ -395,7 +396,7 @@
   }
 
   function switchView(viewName, { loadData = true } = {}) {
-    const valid = ['items', 'locations', 'labels', 'import', 'backups', 'sessions'];
+    const valid = ['items', 'locations', 'labels', 'ask', 'import', 'backups', 'sessions'];
     const next = valid.includes(viewName) ? viewName : 'items';
     state.activeView = next;
 
@@ -403,6 +404,7 @@
       items: 'Items',
       locations: 'Locations',
       labels: 'Labels',
+      ask: 'Ask AI',
       import: 'Homebox Import',
       backups: 'Backups',
       sessions: 'Storage & Sessions',
@@ -427,6 +429,7 @@
       if (next === 'items') refreshItems();
       else if (next === 'locations') refreshLocations();
       else if (next === 'labels') refreshLabels();
+      else if (next === 'ask') refreshAsk();
       else if (next === 'backups') refreshBackups();
       else if (next === 'sessions') refreshSessionsAndStats();
     }
@@ -1861,6 +1864,115 @@
     }
   }
 
+  // ==================== ASK AI ====================
+
+  // Kept in memory only. A new session starts empty.
+  const ask = { turns: [], pending: null, busy: false, ready: false, round: 0 };
+
+  function updateAskForm() {
+    const locked = ask.busy || !!ask.pending || !ask.ready;
+    $('ask-question').disabled = locked;
+    $('ask-submit').disabled = locked;
+    $('ask-submit').textContent = ask.busy ? 'Thinking…' : 'Ask';
+    $('ask-clear-btn').hidden = !$('ask-log').hasChildNodes() || ask.busy;
+  }
+
+  async function refreshAsk() {
+    try {
+      const { providers } = await api.getAiProviders();
+      const current = providers.find((p) => p.selected);
+      ask.ready = !!current?.available;
+      $('ask-provider').textContent = !current ? 'No on-device model is ready. Set one up in the app under Tools, AI assistant.'
+        : current.name + ': ' + (current.reason || current.privacy) + '.';
+    } catch (err) {
+      showAlert($('ask-error'), err?.message || 'Failed to load AI status.');
+    }
+    updateAskForm();
+  }
+
+  function clearAsk() {
+    ask.round += 1;
+    ask.turns = [];
+    ask.busy = false;
+    $('ask-log').replaceChildren();
+    showAlert($('ask-error'), '');
+    closeAskPreview();
+  }
+
+  function closeAskPreview() {
+    ask.pending = null;
+    $('ask-preview').hidden = true;
+    $('ask-preview-text').textContent = '';
+    updateAskForm();
+  }
+
+  function submitQuestion(event) {
+    event.preventDefault();
+    const question = $('ask-question').value.trim();
+    if (!question || ask.busy || ask.pending) return;
+    runAsk(question, () => api.askAi(question, ask.turns.slice(-2)));
+  }
+
+  async function runAsk(question, send) {
+    const round = ask.round;
+    ask.busy = true;
+    showAlert($('ask-error'), '');
+    updateAskForm();
+    try {
+      const result = await send();
+      if (round !== ask.round) return;
+      $('ask-question').value = '';
+      if (result.confirmToken) {
+        ask.pending = { question, token: result.confirmToken };
+        showAskPreview(result);
+      } else {
+        ask.turns.push({ question, answer: result.answer, sent: result.sent });
+        $('ask-log').appendChild(renderAnswer(question, result));
+      }
+    } catch (err) {
+      if (err?.status === 401 || round !== ask.round) return;
+      $('ask-question').value = question;
+      showAlert($('ask-error'), err?.message || 'No answer. Try again.');
+    } finally {
+      if (round === ask.round) {
+        ask.busy = false;
+        updateAskForm();
+        if (!ask.pending && state.activeView === 'ask') $('ask-question').focus();
+      }
+    }
+  }
+
+  function hiddenText(redactions) {
+    const parts = Object.entries(redactions || {}).map(([kind, count]) => kind + ' (' + count + ')');
+    return parts.length ? 'Hidden: ' + parts.join(', ') : '';
+  }
+
+  function showAskPreview(result) {
+    $('ask-preview-heading').textContent = 'Send this to ' + result.provider + '?';
+    $('ask-preview-hidden').textContent = hiddenText(result.redactions);
+    $('ask-preview-text').textContent = result.preview;
+    $('ask-preview').hidden = false;
+    $('ask-preview-heading').focus();
+  }
+
+  function renderAnswer(question, result) {
+    const places = new Map();
+    for (const c of result.citations) if (c.locationId && c.location) places.set(c.locationId, c.location);
+    return h('article', { className: 'card-surface ask-turn' },
+      h('h2', { textContent: question }),
+      h('p', { className: 'ask-answer', textContent: result.answer }),
+      h('div', { className: 'chip-bar' },
+        result.citations.map((c) => h('button', {
+          type: 'button', className: 'filter-chip', onClick: () => openItemDrawer(c.itemId),
+        }, icon('box'), '#' + c.ref + ' ' + c.name)),
+        [...places].map(([id, name]) => h('button', {
+          type: 'button', className: 'filter-chip', onClick: () => { state.filters.locationId = id; switchView('items'); },
+        }, icon('folder'), name)),
+      ),
+      h('p', { className: 'meta-text', textContent: [result.provider, hiddenText(result.redactions)].filter(Boolean).join('. ') }),
+    );
+  }
+
   // ==================== BACKUPS ====================
 
   function missingFilesText(count) {
@@ -2049,6 +2161,7 @@
     $('refresh-all-btn').addEventListener('click', async () => {
       await loadReferenceData();
       if (state.activeView === 'items') await refreshItems();
+      else if (state.activeView === 'ask') await refreshAsk();
       else if (state.activeView === 'backups') await refreshBackups();
       else if (state.activeView === 'sessions') await refreshSessionsAndStats();
       toast('Refreshed.', 'success');
@@ -2216,6 +2329,18 @@
     $('import-view-items-btn').addEventListener('click', () => switchView('items'));
 
     // Backups
+    $('ask-form').addEventListener('submit', submitQuestion);
+    $('ask-send-btn').addEventListener('click', () => {
+      const pending = ask.pending;
+      closeAskPreview();
+      if (pending) runAsk(pending.question, () => api.sendAiPreview(pending.token));
+    });
+    $('ask-cancel-btn').addEventListener('click', () => {
+      $('ask-question').value = ask.pending?.question || '';
+      closeAskPreview();
+      $('ask-question').focus();
+    });
+    $('ask-clear-btn').addEventListener('click', clearAsk);
     $('backup-export-form').addEventListener('submit', checkExportPassphrase);
     $('backup-restore-form').addEventListener('submit', restoreBackup);
     $('backup-export-frame').addEventListener('load', showExportError);

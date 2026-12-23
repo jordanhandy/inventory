@@ -140,6 +140,13 @@
           </svg>
           <span>Labels</span>
         </button>
+        <button type="button" class="nav-tab" data-view="ask">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h16v11H9l-5 4V5Z"/>
+            <path d="M8 9h8M8 12h5"/>
+          </svg>
+          <span>Ask AI</span>
+        </button>
         <button type="button" class="nav-tab" data-view="import">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
@@ -491,6 +498,32 @@
       </section>
 
       <!-- ==================== VIEW: STORAGE & SESSIONS ==================== -->
+      <section id="view-ask" class="view-panel" aria-labelledby="ask-heading" hidden>
+        <div class="page-header">
+          <div class="workspace-title-group"><h1 id="ask-heading" tabindex="-1">Ask AI</h1></div>
+          <button id="ask-clear-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear conversation</button>
+        </div>
+        <div id="ask-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <p id="ask-provider" class="meta-text"></p>
+        <div id="ask-log" class="ask-log" role="log" aria-live="polite" aria-label="Conversation"></div>
+        <div id="ask-preview" class="card-surface import-card" role="group" aria-labelledby="ask-preview-heading" hidden>
+          <h2 id="ask-preview-heading" tabindex="-1"></h2>
+          <p id="ask-preview-hidden"></p>
+          <pre id="ask-preview-text" class="ask-prompt mono" tabindex="0"></pre>
+          <div class="ask-actions">
+            <button id="ask-send-btn" type="button" class="btn btn-primary">Send</button>
+            <button id="ask-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+          </div>
+        </div>
+        <form id="ask-form" class="ask-form">
+          <div class="field">
+            <label for="ask-question">Question</label>
+            <input id="ask-question" type="text" maxlength="1000" autocomplete="off" placeholder="Where is my drill?" required>
+          </div>
+          <button id="ask-submit" type="submit" class="btn btn-primary">Ask</button>
+        </form>
+      </section>
+
       <section id="view-backups" class="view-panel" aria-labelledby="backups-heading" hidden>
         <div class="page-header">
           <div class="workspace-title-group"><h1 id="backups-heading" tabindex="-1">Backups</h1></div>

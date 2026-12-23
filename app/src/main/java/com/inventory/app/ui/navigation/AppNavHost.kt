@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -30,6 +31,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.inventory.app.AppContainer
 import com.inventory.app.server.LanServerService
+import com.inventory.app.ui.ask.AskScreen
+import com.inventory.app.ui.ask.AskViewModel
 import com.inventory.app.ui.items.ItemDetailScreen
 import com.inventory.app.ui.items.ItemEditorScreen
 import com.inventory.app.ui.items.ItemsScreen
@@ -38,6 +41,8 @@ import com.inventory.app.ui.locations.LocationsScreen
 import com.inventory.app.ui.locations.LocationsViewModel
 import com.inventory.app.ui.server.ServerScreen
 import com.inventory.app.ui.server.ServerViewModel
+import com.inventory.app.ui.tools.AiSettingsScreen
+import com.inventory.app.ui.tools.AiSettingsViewModel
 import com.inventory.app.ui.tools.BackupsScreen
 import com.inventory.app.ui.tools.BackupsViewModel
 import com.inventory.app.ui.tools.ImportWizardScreen
@@ -52,6 +57,7 @@ enum class AppTab(
 ) {
     ITEMS("items", "Items", Icons.Rounded.Inventory2),
     LOCATIONS("locations", "Locations", Icons.Rounded.FolderOpen),
+    ASK("ask", "Ask", Icons.Rounded.QuestionAnswer),
     SERVER("server", "Server", Icons.Rounded.Wifi),
     TOOLS("tools", "Tools", Icons.Rounded.Build),
 }
@@ -63,6 +69,7 @@ object Routes {
     const val LABELS = "tools/labels"
     const val IMPORT_WIZARD = "tools/import"
     const val BACKUPS = "tools/backups"
+    const val AI_SETTINGS = "tools/ai"
 
     fun itemDetail(itemId: String): String = "item/$itemId"
     fun itemEdit(itemId: String): String = "item/$itemId/edit"
@@ -104,6 +111,8 @@ fun AppNavHost(
     )
 
     val backupsViewModel: BackupsViewModel = viewModel(factory = BackupsViewModel.factory(container))
+    val askViewModel: AskViewModel = viewModel(factory = AskViewModel.factory(container))
+    val aiSettingsViewModel: AiSettingsViewModel = viewModel(factory = AiSettingsViewModel.factory(container))
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -167,6 +176,21 @@ fun AppNavHost(
                     },
                 )
             }
+            composable(AppTab.ASK.route) {
+                AskScreen(
+                    viewModel = askViewModel,
+                    onItemClick = { id -> navController.navigate(Routes.itemDetail(id)) },
+                    onLocationClick = { locationId ->
+                        itemsViewModel.onLocationFilterChange(locationId)
+                        navController.navigate(AppTab.ITEMS.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onOpenSettings = { navController.navigate(Routes.AI_SETTINGS) },
+                )
+            }
             composable(AppTab.SERVER.route) {
                 ServerScreen(viewModel = serverViewModel)
             }
@@ -176,6 +200,7 @@ fun AppNavHost(
                     onOpenLabels = { navController.navigate(Routes.LABELS) },
                     onOpenImportWizard = { navController.navigate(Routes.IMPORT_WIZARD) },
                     onOpenBackups = { navController.navigate(Routes.BACKUPS) },
+                    onOpenAiSettings = { navController.navigate(Routes.AI_SETTINGS) },
                 )
             }
             composable(Routes.LABELS) {
@@ -187,6 +212,12 @@ fun AppNavHost(
             composable(Routes.BACKUPS) {
                 BackupsScreen(
                     viewModel = backupsViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.AI_SETTINGS) {
+                AiSettingsScreen(
+                    viewModel = aiSettingsViewModel,
                     onBack = { navController.popBackStack() },
                 )
             }

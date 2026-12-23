@@ -19,7 +19,14 @@ class InventoryApplication : Application() {
                 importCoordinator = container.importCoordinator,
                 thumbnailGenerator = container.thumbnailGenerator,
                 backups = LanBackups(container.backupEngine, container.backupSettings),
+                ai = container.aiEngine,
             )
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Only leaving the screen is not a shortage, and loading the model again takes seconds.
+        if (level != TRIM_MEMORY_UI_HIDDEN) container.localModel.releaseIfIdle()
     }
 }

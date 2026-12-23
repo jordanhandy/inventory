@@ -124,7 +124,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
                 Text(Uri.parse(it).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider()
-            Toggle("Automatic backups", settings.enabled, settings.folderUri != null) { on ->
+            SettingSwitch("Automatic backups", settings.enabled, settings.folderUri != null) { on ->
                 if (on && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 viewModel.update { it.copy(enabled = on) }
             }
@@ -137,8 +137,8 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-            Toggle("Only while charging", settings.chargingOnly) { on -> viewModel.update { it.copy(chargingOnly = on) } }
-            Toggle("Only on unmetered Wi-Fi", settings.unmeteredOnly) { on -> viewModel.update { it.copy(unmeteredOnly = on) } }
+            SettingSwitch("Only while charging", settings.chargingOnly) { on -> viewModel.update { it.copy(chargingOnly = on) } }
+            SettingSwitch("Only on unmetered Wi-Fi", settings.unmeteredOnly) { on -> viewModel.update { it.copy(unmeteredOnly = on) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Keep last ${settings.retentionCount} backups", Modifier.weight(1f))
                 IconButton(onClick = { viewModel.update { it.copy(retentionCount = (it.retentionCount - 1).coerceAtLeast(1)) } }) {
@@ -148,7 +148,7 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
                     Icon(Icons.Rounded.Add, contentDescription = "Keep more backups")
                 }
             }
-            Toggle("Encrypt backups", settings.encrypt) { on -> if (on) askNewPassphrase = true else viewModel.disableEncryption() }
+            SettingSwitch("Encrypt backups", settings.encrypt) { on -> if (on) askNewPassphrase = true else viewModel.disableEncryption() }
             if (settings.encrypt) TextButton(onClick = { askNewPassphrase = true }) { Text("Change passphrase") }
             HorizontalDivider()
             OutlinedButton(onClick = { pickBackup.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
@@ -202,7 +202,7 @@ private fun LastBackup(last: BackupLastResult?) {
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SettingSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
