@@ -1,5 +1,7 @@
 package com.inventory.app.server
 
+import com.inventory.app.ai.AiException
+import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.backup.BackupException
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.model.Attachment
@@ -98,6 +100,7 @@ fun Application.inventoryServerModule(
     clock: () -> Long = System::currentTimeMillis,
     idGenerator: () -> String = { UUID.randomUUID().toString() },
     backups: LanBackups? = null,
+    ai: AiQueryEngine? = null,
 ) {
     install(ContentNegotiation) {
         json(
@@ -152,6 +155,12 @@ fun Application.inventoryServerModule(
                 cause.httpStatus(),
                 ApiErrorResponse(cause.message ?: "Backup failed", cause.reason.name.lowercase()),
             )
+        }
+        exception<AiException> { call, cause ->
+            call.respond(cause.httpStatus(), ApiErrorResponse(cause.message ?: "AI request failed", cause.reason.name.lowercase()))
+        }
+        exception<ExpiredPreviewException> { call, cause ->
+            call.respond(HttpStatusCode.Gone, ApiErrorResponse(cause.message.orEmpty(), "expired_preview"))
         }
         exception<InsufficientStorageException> { call, cause ->
             call.respond(
@@ -825,6 +834,8 @@ fun Application.inventoryServerModule(
             }
 
             backups?.let { backupRoutes(it, clock, ::clearSessionCookie) }
+
+            ai?.let { engine -> aiRoutes(engine, clock) { it.attributes[AuthenticatedSessionKey].id } }
 
             get("/stats") {
                 val mediaBytes = blobStore.totalMediaBytes()

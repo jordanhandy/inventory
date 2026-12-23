@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FileUpload
@@ -55,6 +56,7 @@ fun ToolsScreen(
     onOpenLabels: () -> Unit,
     onOpenImportWizard: () -> Unit,
     onOpenBackups: () -> Unit,
+    onOpenAiSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
 
@@ -106,6 +108,15 @@ fun ToolsScreen(
                     title = "Backups",
                     subtitle = "Automatic backups, encryption and restore",
                     onClick = onOpenBackups,
+                )
+            }
+
+            item(key = "ai-card") {
+                ToolNavigationCard(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "AI assistant",
+                    subtitle = "On-device models and optional cloud AI",
+                    onClick = onOpenAiSettings,
                 )
             }
 

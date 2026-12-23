@@ -1,7 +1,17 @@
 package com.inventory.app
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import com.inventory.app.ai.AiQueryEngine
+import com.inventory.app.ai.AiSettingsStore
+import com.inventory.app.ai.GeminiNanoProvider
+import com.inventory.app.ai.InventoryRetriever
+import com.inventory.app.ai.LiteRtRuntime
+import com.inventory.app.ai.LocalModelStore
+import com.inventory.app.ai.LocalQwenProvider
+import com.inventory.app.ai.OpenRouterProvider
 import com.inventory.app.backup.BackupEngine
 import com.inventory.app.backup.BackupRunner
 import com.inventory.app.backup.BackupScheduler
@@ -56,4 +66,20 @@ class AppContainer(context: Context) {
         { SafBackupDestination(appContext.contentResolver, Uri.parse(it)) },
     )
     val backupScheduler = BackupScheduler(appContext)
+
+    val aiSettings = AiSettingsStore(database.syncMetaDao())
+    val geminiNano = GeminiNanoProvider()
+    val localModel = LocalQwenProvider(
+        store = LocalModelStore(File(appContext.filesDir, "models"), File(appContext.cacheDir, "litert")),
+        supportedProcessor = Build.SUPPORTED_64_BIT_ABIS.any { it == "arm64-v8a" || it == "x86_64" },
+        availableMemory = {
+            ActivityManager.MemoryInfo().also(appContext.getSystemService(ActivityManager::class.java)::getMemoryInfo).availMem
+        },
+        scope = appScope,
+        runtime = LiteRtRuntime(File(appContext.cacheDir, "litert")),
+    )
+    val aiEngine = AiQueryEngine(
+        InventoryRetriever(repository), aiSettings,
+        listOf(geminiNano, localModel, OpenRouterProvider(secretStore, { aiSettings.settings().cloudModel })),
+    )
 }

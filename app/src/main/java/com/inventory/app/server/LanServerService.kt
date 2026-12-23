@@ -12,6 +12,7 @@ import android.content.res.AssetManager
 import android.os.Build
 import android.os.IBinder
 import com.inventory.app.R
+import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.MediaBlobStore
@@ -58,6 +59,7 @@ data class LanServerDependencies(
     val lanUiAssetProvider: LanUiAssetProvider? = null,
     val clock: () -> Long = System::currentTimeMillis,
     val backups: LanBackups? = null,
+    val ai: AiQueryEngine? = null,
 )
 
 data class LanAddress(
@@ -231,6 +233,7 @@ class LanServerService : Service() {
                 lanUiAssetProvider = assetProvider,
                 clock = deps.clock,
                 backups = deps.backups,
+                ai = deps.ai,
             )
         }.start(wait = false)
 
