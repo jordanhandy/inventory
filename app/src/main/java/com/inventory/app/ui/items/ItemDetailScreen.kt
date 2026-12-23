@@ -1110,9 +1110,9 @@ private fun PdfViewerDialog(
     }
 }
 
-private data class UriMetadata(val displayName: String?, val sizeBytes: Long?)
+internal data class UriMetadata(val displayName: String?, val sizeBytes: Long?)
 
-private fun resolveUriMetadata(resolver: ContentResolver, uri: Uri): UriMetadata {
+internal fun resolveUriMetadata(resolver: ContentResolver, uri: Uri): UriMetadata {
     if (uri.scheme == "file") {
         val file = uri.path?.let { File(it) }
         return UriMetadata(file?.name, file?.length())
@@ -1135,7 +1135,7 @@ private fun resolveUriMetadata(resolver: ContentResolver, uri: Uri): UriMetadata
     }
 }
 
-private fun inferMimeFromName(name: String?): String =
+internal fun inferMimeFromName(name: String?): String =
     when (name?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)) {
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"

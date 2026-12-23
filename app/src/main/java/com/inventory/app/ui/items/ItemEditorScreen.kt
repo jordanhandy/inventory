@@ -1,5 +1,6 @@
 package com.inventory.app.ui.items
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -53,13 +57,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.launch
+
+private fun newId() = UUID.randomUUID().toString()
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -73,16 +83,26 @@ fun ItemEditorScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var isLoading by remember(itemId) { mutableStateOf(itemId != null) }
+    val context = LocalContext.current
+    val resolver = remember(context) { context.applicationContext.contentResolver }
+    val isNew = itemId == null
+
+    // Opening the camera can make Android recreate this screen, so what the user entered is saved.
+    var isLoading by rememberSaveable(itemId) { mutableStateOf(itemId != null) }
     var loadFailed by remember(itemId) { mutableStateOf(false) }
-    var draft by remember(itemId) { mutableStateOf(ItemDraft()) }
+    var draft by rememberSaveable(itemId) {
+        mutableStateOf(if (isNew) ItemDraft(id = newId(), locationId = listState.selectedLocationId) else ItemDraft())
+    }
+    var files by rememberSaveable(itemId) { mutableStateOf(emptyList<PendingFile>()) }
+    var showMore by rememberSaveable(itemId) { mutableStateOf(!isNew) }
     var errors by remember(itemId) { mutableStateOf(ItemValidationErrors()) }
     var isSaving by remember { mutableStateOf(false) }
     var locationExpanded by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
     var showNewLabelDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(itemId) {
-        if (itemId != null) {
+        if (itemId != null && isLoading) {
             val loaded = viewModel.loadItemDraft(itemId)
             if (loaded != null) {
                 draft = loaded
@@ -90,6 +110,54 @@ fun ItemEditorScreen(
                 loadFailed = true
             }
             isLoading = false
+        }
+    }
+
+    fun discard(file: PendingFile) {
+        // Only photos and videos from the app's own camera are file addresses.
+        Uri.parse(file.uri).takeIf { it.scheme == "file" }?.path?.let { File(it).delete() }
+    }
+
+    fun showErrors(found: ItemValidationErrors) {
+        errors = found
+        if (found.priceError != null || found.currencyError != null || found.customFieldsError != null) showMore = true
+    }
+
+    fun save(addAnother: Boolean) {
+        isSaving = true
+        scope.launch {
+            try {
+                val failure = if (isNew) {
+                    when (val result = viewModel.saveNewItem(draft, files) { resolver.openInputStream(Uri.parse(it.uri)) }) {
+                        is NewItemResult.NotSaved -> result.reason
+                        is NewItemResult.Saved -> {
+                            (files - result.failed.toSet()).forEach(::discard)
+                            files = result.failed
+                            if (files.isNotEmpty()) {
+                                ItemSaveResult.Error("Item saved, but these files were not added: ${files.joinToString { it.name }}. Save again to retry.")
+                            } else if (addAnother) {
+                                draft = draft.next(newId())
+                                errors = ItemValidationErrors()
+                                showMore = false
+                                list.scrollToItem(0)
+                                ItemSaveResult.Error("Added ${result.item.name}")
+                            } else {
+                                return@launch onSaved(result.item.id)
+                            }
+                        }
+                    }
+                } else {
+                    viewModel.saveItem(draft)
+                }
+                isSaving = false
+                when (failure) {
+                    is ItemSaveResult.Saved -> onSaved(failure.item.id)
+                    is ItemSaveResult.Invalid -> showErrors(failure.errors)
+                    is ItemSaveResult.Error -> snackbarHostState.showSnackbar(failure.message)
+                }
+            } finally {
+                isSaving = false
+            }
         }
     }
 
@@ -106,22 +174,7 @@ fun ItemEditorScreen(
                 actions = {
                     Button(
                         enabled = !isLoading && !loadFailed && !isSaving,
-                        onClick = {
-                            scope.launch {
-                                isSaving = true
-                                when (val result = viewModel.saveItem(draft)) {
-                                    is ItemSaveResult.Saved -> onSaved(result.item.id)
-                                    is ItemSaveResult.Invalid -> {
-                                        errors = result.errors
-                                        isSaving = false
-                                    }
-                                    is ItemSaveResult.Error -> {
-                                        isSaving = false
-                                        snackbarHostState.showSnackbar(result.message)
-                                    }
-                                }
-                            }
-                        },
+                        onClick = { save(addAnother = false) },
                         modifier = Modifier.padding(end = 12.dp),
                     ) {
                         Text(if (isSaving) "Saving…" else "Save")
@@ -161,7 +214,116 @@ fun ItemEditorScreen(
                     ?.name
                     ?: "None"
 
+                val nameField: @Composable () -> Unit = {
+                    OutlinedTextField(
+                        value = draft.name,
+                        onValueChange = {
+                            draft = draft.copy(name = it)
+                            errors = errors.copy(nameError = null)
+                        },
+                        label = { Text("Name *") },
+                        isError = errors.nameError != null,
+                        supportingText = errors.nameError?.let { msg -> { Text(msg) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val quantityField: @Composable () -> Unit = {
+                    OutlinedTextField(
+                        value = draft.quantityText,
+                        onValueChange = {
+                            draft = draft.copy(quantityText = it)
+                            errors = errors.copy(quantityError = null)
+                        },
+                        label = { Text("Quantity") },
+                        isError = errors.quantityError != null,
+                        supportingText = errors.quantityError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val locationField: @Composable () -> Unit = {
+                    ExposedDropdownMenuBox(
+                        expanded = locationExpanded,
+                        onExpandedChange = { locationExpanded = it },
+                    ) {
+                        OutlinedTextField(
+                            value = selectedLocationName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Location") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = locationExpanded)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = locationExpanded,
+                            onDismissRequest = { locationExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = {
+                                    draft = draft.copy(locationId = null)
+                                    locationExpanded = false
+                                },
+                            )
+                            listState.locations.forEach { loc ->
+                                DropdownMenuItem(
+                                    text = { Text(loc.name) },
+                                    onClick = {
+                                        draft = draft.copy(locationId = loc.id)
+                                        locationExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                val labelsField: @Composable () -> Unit = {
+                    Text("Labels", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listState.labels.forEach { label ->
+                            val selected = label.id in draft.labelIds
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val next = if (selected) {
+                                        draft.labelIds - label.id
+                                    } else {
+                                        draft.labelIds + label.id
+                                    }
+                                    draft = draft.copy(labelIds = next)
+                                },
+                                label = { Text(label.name) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary),
+                                            ),
+                                    )
+                                },
+                            )
+                        }
+                        AssistChip(
+                            onClick = { showNewLabelDialog = true },
+                            label = { Text("New label") },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) },
+                        )
+                    }
+                }
+
                 LazyColumn(
+                    state = list,
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
@@ -169,20 +331,46 @@ fun ItemEditorScreen(
                         .padding(innerPadding)
                         .imePadding(),
                 ) {
-                    item(key = "basics") {
-                        EditorSectionCard("Basics") {
-                            OutlinedTextField(
-                                value = draft.name,
-                                onValueChange = {
-                                    draft = draft.copy(name = it)
-                                    errors = errors.copy(nameError = null)
+                    if (isNew) {
+                        item(key = "files") {
+                            FilePicker(
+                                files = files,
+                                enabled = !isSaving,
+                                onAdd = { files = files + it },
+                                onRemove = {
+                                    files = files - it
+                                    discard(it)
                                 },
-                                label = { Text("Name *") },
-                                isError = errors.nameError != null,
-                                supportingText = errors.nameError?.let { msg -> { Text(msg) } },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+                    item(key = "key-fields") {
+                        EditorSectionCard("Key details") {
+                            nameField()
+                            locationField()
+                            quantityField()
+                            labelsField()
+                        }
+                    }
+                    if (isNew) {
+                        item(key = "actions") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = { save(addAnother = true) },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("Save and add another") }
+                                TextButton(onClick = { showMore = !showMore }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (showMore) "Fewer details" else "More details")
+                                    Icon(if (showMore) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                                }
+                            }
+                        }
+                    }
+                    if (!showMore) return@LazyColumn
+
+                    item(key = "description") {
+                        EditorSectionCard("Description") {
                             OutlinedTextField(
                                 value = draft.description,
                                 onValueChange = { draft = draft.copy(description = it) },
@@ -190,31 +378,13 @@ fun ItemEditorScreen(
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Row(
+                            OutlinedTextField(
+                                value = draft.assetId,
+                                onValueChange = { draft = draft.copy(assetId = it) },
+                                label = { Text("Asset ID") },
+                                singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                OutlinedTextField(
-                                    value = draft.quantityText,
-                                    onValueChange = {
-                                        draft = draft.copy(quantityText = it)
-                                        errors = errors.copy(quantityError = null)
-                                    },
-                                    label = { Text("Quantity") },
-                                    isError = errors.quantityError != null,
-                                    supportingText = errors.quantityError?.let { msg -> { Text(msg) } },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(0.45f),
-                                )
-                                OutlinedTextField(
-                                    value = draft.assetId,
-                                    onValueChange = { draft = draft.copy(assetId = it) },
-                                    label = { Text("Asset ID") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(0.55f),
-                                )
-                            }
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -224,86 +394,6 @@ fun ItemEditorScreen(
                                 Switch(
                                     checked = draft.archived,
                                     onCheckedChange = { draft = draft.copy(archived = it) },
-                                )
-                            }
-                        }
-                    }
-
-                    item(key = "organization") {
-                        EditorSectionCard("Location & Labels") {
-                            ExposedDropdownMenuBox(
-                                expanded = locationExpanded,
-                                onExpandedChange = { locationExpanded = it },
-                            ) {
-                                OutlinedTextField(
-                                    value = selectedLocationName,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Location") },
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = locationExpanded)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = locationExpanded,
-                                    onDismissRequest = { locationExpanded = false },
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("None") },
-                                        onClick = {
-                                            draft = draft.copy(locationId = null)
-                                            locationExpanded = false
-                                        },
-                                    )
-                                    listState.locations.forEach { loc ->
-                                        DropdownMenuItem(
-                                            text = { Text(loc.name) },
-                                            onClick = {
-                                                draft = draft.copy(locationId = loc.id)
-                                                locationExpanded = false
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-
-                            Text("Labels", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                listState.labels.forEach { label ->
-                                    val selected = label.id in draft.labelIds
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = {
-                                            val next = if (selected) {
-                                                draft.labelIds - label.id
-                                            } else {
-                                                draft.labelIds + label.id
-                                            }
-                                            draft = draft.copy(labelIds = next)
-                                        },
-                                        label = { Text(label.name) },
-                                        leadingIcon = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary),
-                                                    ),
-                                            )
-                                        },
-                                    )
-                                }
-                                AssistChip(
-                                    onClick = { showNewLabelDialog = true },
-                                    label = { Text("New label") },
-                                    leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) },
                                 )
                             }
                         }

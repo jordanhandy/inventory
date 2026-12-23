@@ -654,17 +654,39 @@
       <div class="drawer-body">
         <div id="item-form-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
 
+        <!-- Rich Media Panel -->
+        <section id="media-section" class="form-section">
+          <div class="section-row">
+            <h2>Attachments</h2>
+            <span id="attachments-count" class="count-pill tabular">0</span>
+          </div>
+
+          <div id="media-dropzone" class="dropzone">
+            <input id="media-file-input" type="file" multiple class="visually-hidden">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+            </svg>
+            <p class="dropzone-title">Drop photos, videos, PDFs, or files</p>
+            <input id="media-camera-input" type="file" accept="image/*" capture="environment" class="visually-hidden" aria-label="Take a photo" tabindex="-1">
+            <div class="media-actions">
+              <button id="media-camera-btn" type="button" class="btn btn-secondary touch-only">Take photo</button>
+              <button id="media-choose-btn" type="button" class="btn btn-secondary">Choose files</button>
+            </div>
+            <p id="media-queue-hint" class="field-hint" hidden></p>
+          </div>
+
+          <div id="media-upload-progress" class="upload-queue" hidden></div>
+          <div id="media-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+          <div id="attachments-grid" class="attachments-grid"></div>
+        </section>
+
         <form id="item-form" class="item-form" novalidate>
           <section class="form-section">
-            <h2>Core details</h2>
+            <h2>Key details</h2>
             <div class="form-grid">
               <div class="field span-2">
                 <label for="item-name">Name <span class="req">*</span></label>
                 <input id="item-name" name="name" type="text" required autocomplete="off" autofocus>
-              </div>
-              <div class="field span-2">
-                <label for="item-description">Description</label>
-                <textarea id="item-description" name="description" rows="2"></textarea>
               </div>
               <div class="field">
                 <label for="item-location">Location</label>
@@ -673,6 +695,23 @@
               <div class="field">
                 <label for="item-quantity">Quantity</label>
                 <input id="item-quantity" name="quantity" type="number" min="0" step="1" value="1">
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Labels</span>
+              <div id="item-label-picker" class="chip-picker" role="group" aria-label="Item labels"></div>
+            </div>
+          </section>
+
+          <details id="item-more" class="item-more">
+          <summary>More details</summary>
+          <section class="form-section">
+            <h2>Description</h2>
+            <div class="form-grid">
+              <div class="field span-2">
+                <label for="item-description">Description</label>
+                <textarea id="item-description" name="description" rows="2"></textarea>
               </div>
               <div class="field">
                 <label for="item-asset-id">Asset ID</label>
@@ -684,11 +723,6 @@
                   <span>Archived</span>
                 </label>
               </div>
-            </div>
-
-            <div class="field">
-              <span class="field-label">Labels</span>
-              <div id="item-label-picker" class="chip-picker" role="group" aria-label="Item labels"></div>
             </div>
           </section>
 
@@ -756,35 +790,16 @@
             </div>
             <div id="custom-fields-list" class="custom-fields-list"></div>
           </section>
+          </details>
         </form>
 
-        <!-- Rich Media Panel -->
-        <section id="media-section" class="form-section">
-          <div class="section-row">
-            <h2>Attachments</h2>
-            <span id="attachments-count" class="count-pill tabular">0</span>
-          </div>
-
-          <div id="media-dropzone" class="dropzone">
-            <input id="media-file-input" type="file" multiple class="visually-hidden">
-            <svg class="icon icon-lg" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-            </svg>
-            <p class="dropzone-title">Drop photos, videos, PDFs, or files</p>
-            <button id="media-choose-btn" type="button" class="btn btn-secondary btn-sm">Choose files</button>
-            <p id="media-queue-hint" class="field-hint" hidden></p>
-          </div>
-
-          <div id="media-upload-progress" class="upload-queue" hidden></div>
-          <div id="media-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
-          <div id="attachments-grid" class="attachments-grid"></div>
-        </section>
       </div>
 
       <div class="drawer-footer">
         <button id="item-delete-btn" type="button" class="btn btn-danger" hidden>Delete item</button>
         <div class="drawer-footer-right">
           <button id="item-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+          <button id="item-save-another-btn" type="submit" form="item-form" class="btn btn-secondary">Save and add another</button>
           <button id="item-save-btn" type="submit" form="item-form" class="btn btn-primary">Save item</button>
         </div>
       </div>

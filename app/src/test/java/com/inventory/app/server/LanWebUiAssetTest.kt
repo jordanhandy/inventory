@@ -155,6 +155,8 @@ class LanWebUiAssetTest {
             assertTrue("Missing backups view", lower.contains("view-backups"))
             assertTrue("Missing web sync panel", lower.contains("sync-now-btn"))
             assertTrue("Missing Ask AI view", lower.contains("view-ask"))
+            assertTrue("Missing optional item fields", lower.contains("""<details id="item-more""""))
+            assertTrue("Missing save and add another", lower.contains("item-save-another-btn"))
             assertTrue("Missing theme choice", lower.contains("""<select id="theme-select""""))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing SVG favicon link", html.contains("/favicon.svg"))
