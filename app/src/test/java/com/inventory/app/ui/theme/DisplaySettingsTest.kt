@@ -1,0 +1,35 @@
+package com.inventory.app.ui.theme
+
+import android.app.Application
+import android.app.UiModeManager
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class DisplaySettingsTest {
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+    private val system = shadowOf(context.getSystemService(UiModeManager::class.java))
+
+    @Test
+    fun `follows the system until the user chooses`() = assertEquals(DisplayMode.SYSTEM, DisplaySettings(context).mode)
+
+    @Test
+    fun `a choice reaches Android and survives a restart`() {
+        DisplaySettings(context).mode = DisplayMode.DARK
+        assertEquals(UiModeManager.MODE_NIGHT_YES, system.applicationNightMode)
+        assertEquals(DisplayMode.DARK, DisplaySettings(context).mode)
+
+        DisplaySettings(context).mode = DisplayMode.LIGHT
+        assertEquals(UiModeManager.MODE_NIGHT_NO, system.applicationNightMode)
+
+        DisplaySettings(context).mode = DisplayMode.SYSTEM
+        assertEquals(UiModeManager.MODE_NIGHT_AUTO, system.applicationNightMode)
+        assertEquals(DisplayMode.SYSTEM, DisplaySettings(context).mode)
+    }
+}

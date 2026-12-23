@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Card
@@ -34,6 +35,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,12 +46,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.inventory.app.model.StorageStats
+import com.inventory.app.ui.theme.DisplayMode
+import com.inventory.app.ui.theme.DisplaySettings
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +68,8 @@ fun ToolsScreen(
     onOpenBackups: () -> Unit,
     onOpenWebSync: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
+    display: DisplaySettings,
 ) {
     val state by viewModel.uiState.collectAsState()
 
@@ -138,6 +149,44 @@ fun ToolsScreen(
                     subtitle = "Import CSV exports, ZIP backups, or backup folders with dry-run preview",
                     onClick = onOpenImportWizard,
                 )
+            }
+
+            item(key = "display-card") { DisplayCard(display) }
+
+            item(key = "about-card") {
+                ToolNavigationCard(
+                    icon = Icons.Rounded.Info,
+                    title = "About",
+                    subtitle = "Version, copyright and licenses",
+                    onClick = onOpenAbout,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DisplayCard(display: DisplaySettings) {
+    var mode by remember { mutableStateOf(display.mode) }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Display", style = MaterialTheme.typography.titleMedium)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                DisplayMode.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = option == mode,
+                        onClick = {
+                            mode = option
+                            display.mode = option
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, DisplayMode.entries.size),
+                    ) { Text(option.label) }
+                }
             }
         }
     }

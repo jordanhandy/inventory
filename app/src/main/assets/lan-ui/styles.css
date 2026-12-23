@@ -317,6 +317,10 @@ code, .mono {
 @media (prefers-color-scheme: dark) {
   .btn-danger { color: #16181d; }
 }
+/* Follows the theme choice too, in browsers that know light-dark(). */
+.btn-danger { color: light-dark(#ffffff, #16181d); }
+
+.theme-select { width: auto; }
 
 .btn-danger-ghost {
   background: transparent;

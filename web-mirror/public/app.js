@@ -3,6 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const FIELDS_KEY = 'mirror_search_fields';
+const THEME_KEY = 'mirror_theme';
 /** Name in the API, text to show, searched by default. */
 const SEARCH_FIELDS = [
   ['name', 'Name', true],
@@ -54,6 +55,18 @@ function showError(element, error) {
   element.textContent = error ? error.message : '';
   element.hidden = !error;
 }
+
+/** An empty choice follows the system. */
+function applyTheme(choice) {
+  const theme = ['light', 'dark'].includes(choice) ? choice : '';
+  document.documentElement.style.colorScheme = theme;
+  $('theme').value = theme;
+}
+applyTheme(localStorage.getItem(THEME_KEY));
+$('theme').addEventListener('change', () => {
+  localStorage.setItem(THEME_KEY, $('theme').value);
+  applyTheme($('theme').value);
+});
 
 const when = (time) => new Date(time).toLocaleString();
 

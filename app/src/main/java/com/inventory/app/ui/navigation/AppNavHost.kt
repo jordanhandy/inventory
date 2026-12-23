@@ -1,5 +1,6 @@
 package com.inventory.app.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.inventory.app.AppContainer
 import com.inventory.app.server.LanServerService
+import com.inventory.app.ui.about.AboutScreen
+import com.inventory.app.ui.about.LicenseTextScreen
+import com.inventory.app.ui.about.Terms
 import com.inventory.app.ui.ask.AskScreen
 import com.inventory.app.ui.ask.AskViewModel
 import com.inventory.app.ui.items.ItemDetailScreen
@@ -73,8 +77,11 @@ object Routes {
     const val BACKUPS = "tools/backups"
     const val WEB_SYNC = "tools/web-sync"
     const val AI_SETTINGS = "tools/ai"
+    const val ABOUT = "tools/about"
+    const val LICENSE = "tools/about/license?title={title}&asset={asset}"
 
     fun itemDetail(itemId: String): String = "item/$itemId"
+    fun license(title: String, asset: String): String = "tools/about/license?title=${Uri.encode(title)}&asset=${Uri.encode(asset)}"
     fun itemEdit(itemId: String): String = "item/$itemId/edit"
 }
 
@@ -207,6 +214,8 @@ fun AppNavHost(
                     onOpenBackups = { navController.navigate(Routes.BACKUPS) },
                     onOpenWebSync = { navController.navigate(Routes.WEB_SYNC) },
                     onOpenAiSettings = { navController.navigate(Routes.AI_SETTINGS) },
+                    onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                    display = container.displaySettings,
                 )
             }
             composable(Routes.LABELS) {
@@ -230,6 +239,19 @@ fun AppNavHost(
             composable(Routes.AI_SETTINGS) {
                 AiSettingsScreen(
                     viewModel = aiSettingsViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.ABOUT) {
+                AboutScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenText = { navController.navigate(Routes.license(it.name, (it.terms as Terms.Text).asset)) },
+                )
+            }
+            composable(Routes.LICENSE) { entry ->
+                LicenseTextScreen(
+                    title = entry.arguments?.getString("title").orEmpty(),
+                    asset = entry.arguments?.getString("asset").orEmpty(),
                     onBack = { navController.popBackStack() },
                 )
             }

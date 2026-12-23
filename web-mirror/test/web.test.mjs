@@ -222,6 +222,7 @@ test('the page is self-contained and never writes HTML from data', async (t) => 
   const html = await page.text();
   assert.ok(html.includes('<title>Catalogic – Fallback Mirror</title>'));
   assert.ok(!html.includes('<h1>Inventory</h1>'));
+  assert.ok(html.includes('<select id="theme"'));
   for (const [file, type] of [['app.js', 'text/javascript'], ['styles.css', 'text/css'], ['favicon.svg', 'image/svg+xml'], ['favicon.ico', 'image/x-icon']]) {
     const response = await fetch(`${m.base}/${file}`);
     assert.equal(response.status, 200, file);
