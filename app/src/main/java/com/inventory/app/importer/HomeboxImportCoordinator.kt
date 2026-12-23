@@ -7,6 +7,7 @@ import com.inventory.app.model.ImportFormat
 import com.inventory.app.model.ImportPreview
 import com.inventory.app.model.ImportReport
 import com.inventory.app.model.ImportRowWarning
+import com.inventory.app.model.InsufficientStorageException
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.Item
 import com.inventory.app.model.ItemDetail
@@ -19,13 +20,26 @@ import com.inventory.app.model.ThumbnailGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import java.io.BufferedInputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.file.Files
 import java.util.UUID
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
 class HomeboxImportCoordinator(
@@ -52,7 +66,7 @@ class HomeboxImportCoordinator(
         val stagedDir = createStagedDir(token)
         try {
             val csvFile = File(stagedDir, STAGED_CSV_NAME)
-            copyStreamToFile(inputStream, csvFile, remainingBytes = maxZipUncompressedBytes)
+            copyStreamToFile(inputStream, csvFile, remainingBytes = minOf(maxZipUncompressedBytes, MAX_TABLE_BYTES))
             previewCsvFile(token, csvFile)
         } catch (t: Throwable) {
             stagedDir.deleteRecursively()
@@ -65,7 +79,13 @@ class HomeboxImportCoordinator(
         val stagedDir = createStagedDir(token)
         val extractDir = File(stagedDir, EXTRACTED_DIR_NAME).apply { mkdirs() }
         try {
-            extractZipSafely(inputStream, extractDir)
+            try {
+                extractZipSafely(inputStream, extractDir)
+            } catch (e: ZipException) {
+                throw IllegalArgumentException("This ZIP is damaged or incomplete", e)
+            } catch (e: EOFException) {
+                throw IllegalArgumentException("This ZIP is damaged or incomplete", e)
+            }
             previewExtractedDirectory(token, extractDir)
         } catch (t: Throwable) {
             stagedDir.deleteRecursively()
@@ -101,7 +121,7 @@ class HomeboxImportCoordinator(
             require(extractDir.isDirectory) { "Invalid staged import directory for token: $stagedToken" }
             val source = detectBackupSource(extractDir)
             when (source) {
-                is BackupSource.Sqlite -> commitSqliteBackup(source.dbFile, extractDir, conflictMode)
+                is BackupSource.Tables -> commitTables(source, extractDir, conflictMode)
                 is BackupSource.Csv -> commitCsvFile(source.csvFile, conflictMode)
             }
         } finally {
@@ -182,15 +202,15 @@ class HomeboxImportCoordinator(
     private suspend fun previewExtractedDirectory(token: String, extractDir: File): ImportPreview =
         when (val source = detectBackupSource(extractDir)) {
             is BackupSource.Csv -> previewCsvFile(token, source.csvFile)
-            is BackupSource.Sqlite -> previewSqliteBackup(token, source.dbFile, extractDir)
+            is BackupSource.Tables -> previewTables(token, source, extractDir)
         }
 
-    private suspend fun previewSqliteBackup(
+    private suspend fun previewTables(
         token: String,
-        dbFile: File,
+        source: BackupSource.Tables,
         extractDir: File,
     ): ImportPreview {
-        val data = sqliteRunnerFactory(dbFile).use { runner -> sqliteReader.read(runner) }
+        val data = readTables(source)
         val warnings = data.warnings.toMutableList()
         val activeLocations = repository.listLocations()
         val tombstonedLocationHomeboxIds = repository.listLocations(updatedSince = -1L)
@@ -239,7 +259,7 @@ class HomeboxImportCoordinator(
             }
         }
 
-        val dbDir = dbFile.parentFile ?: extractDir
+        val dbDir = source.file.parentFile ?: extractDir
         var attachmentsToImport = 0
         data.attachments.forEachIndexed { idx, attachment ->
             if (attachment.itemHomeboxId !in validItemHomeboxIds) return@forEachIndexed
@@ -259,7 +279,7 @@ class HomeboxImportCoordinator(
 
         return ImportPreview(
             importToken = token,
-            format = ImportFormat.HOMEBOX_SQLITE_BACKUP,
+            format = source.format,
             locationsToCreate = locationsToCreate,
             labelsToCreate = labelsToCreate,
             itemsToCreate = itemsToCreate,
@@ -423,14 +443,14 @@ class HomeboxImportCoordinator(
         )
     }
 
-    private suspend fun commitSqliteBackup(
-        dbFile: File,
+    private suspend fun commitTables(
+        source: BackupSource.Tables,
         extractDir: File,
         conflictMode: ConflictMode,
     ): ImportReport {
-        val data = sqliteRunnerFactory(dbFile).use { runner -> sqliteReader.read(runner) }
+        val data = readTables(source)
         val errors = data.warnings.toMutableList()
-        val dbDir = dbFile.parentFile ?: extractDir
+        val dbDir = source.file.parentFile ?: extractDir
 
         // Phase 1: Stage attachment blobs before starting the DB transaction.
         val validItemHomeboxIds = data.items.map { it.homeboxId }.toSet()
@@ -448,7 +468,8 @@ class HomeboxImportCoordinator(
                 )
                 return@forEachIndexed
             }
-            val mimeType = attachment.mimeType.ifBlank { inferMimeType(attachment.originalFilename) }
+            val mimeType = attachment.mimeType.takeUnless { it.isBlank() || it == "application/octet-stream" }
+                ?: inferMimeType(attachment.originalFilename)
             val kind = AttachmentKind.fromMimeType(mimeType)
             val storedBlob = resolvedFile.inputStream().use { stream ->
                 blobStore.put(stream, expectedSizeBytes = resolvedFile.length())
@@ -680,7 +701,7 @@ class HomeboxImportCoordinator(
         }
 
         return ImportReport(
-            format = ImportFormat.HOMEBOX_SQLITE_BACKUP,
+            format = source.format,
             conflictMode = conflictMode,
             locationsCreated = locationsCreated,
             labelsCreated = labelsCreated,
@@ -690,6 +711,36 @@ class HomeboxImportCoordinator(
             attachmentsImported = attachmentsImported,
             errors = errors,
         )
+    }
+
+    private fun readTables(source: BackupSource.Tables): HomeboxBackupData = when (source) {
+        is BackupSource.Sqlite -> sqliteRunnerFactory(source.file).use { runner -> sqliteReader.read(runner) }
+        is BackupSource.Export -> {
+            val dir = source.file.parentFile!!
+            val version = ((readJson(source.file) as? JsonObject)?.get("schemaVersion") as? JsonPrimitive)?.intOrNull
+            require(version != null) { "The manifest.json in this ZIP is not from a Homebox export" }
+            require(version <= HOMEBOX_EXPORT_VERSION) { "This export comes from a newer Homebox version that this app cannot read yet" }
+            sqliteReader.read { table ->
+                File(dir, "$table.json").takeIf { it.isFile }?.let { file ->
+                    val rows = readJson(file) as? JsonArray ?: throw IllegalArgumentException("${file.name} in this ZIP is damaged")
+                    rows.filterIsInstance<JsonObject>().map { row -> row.entries.associate { (key, value) -> key.lowercase() to value.plain() } }
+                }
+            }
+        }
+    }
+
+    private fun readJson(file: File): JsonElement = try {
+        require(file.length() <= MAX_TABLE_BYTES) { "${file.name} in this ZIP is too large" }
+        Json.parseToJsonElement(file.readText())
+    } catch (e: SerializationException) {
+        throw IllegalArgumentException("${file.name} in this ZIP is damaged", e)
+    }
+
+    private fun JsonElement.plain(): Any? = when {
+        this is JsonNull -> null
+        this !is JsonPrimitive -> toString()
+        isString -> content
+        else -> booleanOrNull ?: longOrNull ?: doubleOrNull
     }
 
     private suspend fun loadAllItems(): List<ItemDetail> {
@@ -758,12 +809,17 @@ class HomeboxImportCoordinator(
             return BackupSource.Sqlite(sqliteFile)
         }
 
+        val manifest = files.firstOrNull { it.name == "manifest.json" && File(it.parentFile, "entities.json").isFile }
+        if (manifest != null) {
+            return BackupSource.Export(manifest)
+        }
+
         val csvFile = files.firstOrNull { it.extension.equals("csv", ignoreCase = true) }
         if (csvFile != null) {
             return BackupSource.Csv(csvFile)
         }
 
-        throw IllegalArgumentException("Backup does not contain a Homebox CSV or SQLite database")
+        throw IllegalArgumentException("This ZIP does not contain a Homebox export, CSV file or SQLite database")
     }
 
     private fun isIgnoredMetadataEntry(file: File, rootDir: File): Boolean {
@@ -784,6 +840,8 @@ class HomeboxImportCoordinator(
     private fun extractZipSafely(inputStream: InputStream, extractDir: File) {
         val canonicalRoot = extractDir.canonicalPath
         val canonicalPrefix = canonicalRoot + File.separator
+        // Leave the phone room to work. The import copies the attachments once more when it runs.
+        val spaceBytes = (extractDir.usableSpace - RESERVED_BYTES).coerceAtLeast(0)
         var entryCount = 0
         var totalBytesExtracted = 0L
         ZipInputStream(BufferedInputStream(inputStream)).use { zip ->
@@ -809,6 +867,7 @@ class HomeboxImportCoordinator(
                         zip = zip,
                         target = targetFile,
                         remainingBytes = maxZipUncompressedBytes - totalBytesExtracted,
+                        spaceBytes = spaceBytes - totalBytesExtracted,
                     )
                 }
                 zip.closeEntry()
@@ -820,6 +879,7 @@ class HomeboxImportCoordinator(
         zip: ZipInputStream,
         target: File,
         remainingBytes: Long,
+        spaceBytes: Long,
     ): Long {
         var written = 0L
         FileOutputStream(target).use { output ->
@@ -832,6 +892,9 @@ class HomeboxImportCoordinator(
                     throw SecurityException(
                         "ZIP archive exceeds maximum uncompressed size ($maxZipUncompressedBytes bytes)",
                     )
+                }
+                if (written > spaceBytes) {
+                    throw InsufficientStorageException("The phone does not have enough free storage to unpack this ZIP")
                 }
                 output.write(buffer, 0, read)
             }
@@ -888,6 +951,7 @@ class HomeboxImportCoordinator(
             dbDir to "data/attachments/$normalized",
             dbDir to "attachments/${attachment.itemHomeboxId}/$filename",
             extractDir to "attachments/${attachment.itemHomeboxId}/$filename",
+            dbDir to "attachments/${attachment.homeboxId}",
         )
         for ((allowedRoot, relative) in candidates) {
             val rootCanonicalPrefix = allowedRoot.canonicalPath + File.separator
@@ -990,18 +1054,25 @@ class HomeboxImportCoordinator(
     )
 
     private sealed interface BackupSource {
-        data class Sqlite(val dbFile: File) : BackupSource
+        sealed class Tables(val file: File, val format: ImportFormat) : BackupSource
+        class Sqlite(dbFile: File) : Tables(dbFile, ImportFormat.HOMEBOX_SQLITE_BACKUP)
+        class Export(manifest: File) : Tables(manifest, ImportFormat.HOMEBOX_EXPORT)
         data class Csv(val csvFile: File) : BackupSource
     }
 
     companion object {
-        const val DEFAULT_MAX_ZIP_UNCOMPRESSED_BYTES: Long = 512L * 1024 * 1024
-        const val DEFAULT_MAX_ZIP_ENTRIES: Int = 10_000
+        const val DEFAULT_MAX_ZIP_UNCOMPRESSED_BYTES: Long = 16L * 1024 * 1024 * 1024
+        const val DEFAULT_MAX_ZIP_ENTRIES: Int = 100_000
         private const val STAGED_DIR_TTL_MS: Long = 60L * 60L * 1000L
         private const val STAGED_CSV_NAME = "source.csv"
         private const val EXTRACTED_DIR_NAME = "extracted"
         private const val COPY_BUFFER_BYTES = 64 * 1024
         private const val PAGE_SIZE = 500
+        private const val HOMEBOX_EXPORT_VERSION = 1
+        private const val RESERVED_BYTES = 256L * 1024 * 1024
+
+        /** Tables are read into memory as a whole, attachments are not. */
+        private const val MAX_TABLE_BYTES = 32L * 1024 * 1024
         private val TOKEN_REGEX = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 

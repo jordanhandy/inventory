@@ -215,7 +215,7 @@ private fun ImportIdleContent(
             ImportSourceCard(
                 icon = Icons.Rounded.FolderZip,
                 title = "Import ZIP Backup",
-                subtitle = "Select a Homebox SQLite or CSV .zip archive",
+                subtitle = "Select a Homebox export or a backup .zip",
                 onClick = onPickZip,
             )
         }
@@ -671,6 +671,7 @@ private fun WarningRowCard(warning: ImportRowWarning) {
 private fun formatLabel(format: ImportFormat): String = when (format) {
     ImportFormat.HOMEBOX_CSV -> "Homebox CSV"
     ImportFormat.HOMEBOX_SQLITE_BACKUP -> "Homebox SQLite Backup"
+    ImportFormat.HOMEBOX_EXPORT -> "Homebox Export"
 }
 
 private fun conflictModeLabel(mode: ConflictMode): String = when (mode) {

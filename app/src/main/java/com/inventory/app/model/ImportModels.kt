@@ -3,6 +3,7 @@ package com.inventory.app.model
 enum class ImportFormat {
     HOMEBOX_CSV,
     HOMEBOX_SQLITE_BACKUP,
+    HOMEBOX_EXPORT,
 }
 
 enum class ConflictMode {
