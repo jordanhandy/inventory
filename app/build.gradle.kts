@@ -139,6 +139,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.commons.net)
+    implementation(libs.smbj)
     implementation(libs.zxing.core)
     implementation(libs.androidx.work.runtime)
     implementation(libs.litertlm.android)

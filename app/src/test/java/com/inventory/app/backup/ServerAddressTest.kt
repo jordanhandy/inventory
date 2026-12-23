@@ -28,7 +28,7 @@ class ServerAddressTest {
     }
 
     @Test fun `unusable addresses are refused`() {
-        for (bad in listOf("", "nas.example", "gopher://nas", "https://user:pw@nas/", "https://nas/?a=1", "ftp://nas/#a", "ftp://nas/a%0d%0aDELE b")) {
+        for (bad in listOf("", "nas.example", "gopher://nas", "https://user:pw@nas/", "https://nas/?a=1", "ftp://nas/#a", "ftp://nas/a%0d%0aDELE b", "smb://nas")) {
             assertThrows(bad, IllegalArgumentException::class.java) { parseServerAddress(bad) }
         }
     }
