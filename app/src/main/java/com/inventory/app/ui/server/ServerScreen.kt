@@ -186,7 +186,7 @@ fun ServerScreen(
                         url = url,
                         onCopyUrl = {
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Inventory Server URL", url))
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Catalogic Server URL", url))
                             scope.launch { snackbarHostState.showSnackbar("URL copied") }
                         },
                     )

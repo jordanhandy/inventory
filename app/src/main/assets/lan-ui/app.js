@@ -1,4 +1,4 @@
-/* Inventory LAN Web UI — offline desktop client, XSS-safe DOM rendering */
+/* Catalogic LAN Web UI — offline desktop client, XSS-safe DOM rendering */
 (function () {
   'use strict';
 
@@ -366,7 +366,7 @@
     $('view-loading').hidden = true;
     $('app-shell').hidden = true;
     $('view-pair').hidden = false;
-    document.title = 'Pair Device — Inventory LAN';
+    document.title = 'Pair Device — Catalogic LAN';
     showAlert($('pair-error'), message);
     $('pair-pin').focus();
   }
@@ -426,7 +426,7 @@
       backups: 'Backups',
       sessions: 'Storage & Sessions',
     };
-    document.title = titleMap[next] + ' — Inventory LAN';
+    document.title = titleMap[next] + ' — Catalogic LAN';
 
     for (const name of valid) {
       $('view-' + name).hidden = name !== next;

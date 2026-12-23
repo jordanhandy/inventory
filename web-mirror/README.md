@@ -1,4 +1,4 @@
-# Inventory web mirror
+# Catalogic web mirror
 
 A read-only copy of your inventory on a server you run. Use it to look things up when the phone is not available, and to recover a new phone. The Android app stays the only place where you can change anything.
 

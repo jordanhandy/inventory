@@ -54,7 +54,7 @@ class GeminiNanoProvider : OnDeviceProvider {
         GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED ->
             AiException(Reason.RATE_LIMITED, "Android has paused Gemini Nano for this app to save battery. Try again later.")
         GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED ->
-            AiException(Reason.BUSY, "Gemini Nano works only while the Inventory app is open on the phone")
+            AiException(Reason.BUSY, "Gemini Nano works only while the Catalogic app is open on the phone")
         GenAiException.ErrorCode.REQUEST_TOO_LARGE -> AiException(Reason.TOO_LARGE, "The question and its items are too long for Gemini Nano")
         else -> AiException(Reason.FAILED, "Gemini Nano could not answer. Try again.")
     }

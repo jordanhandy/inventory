@@ -91,7 +91,7 @@ internal fun readArchive(
     try {
         val zip = ZipInputStream(plain)
         if (zip.nextEntry?.name != MANIFEST_NAME) {
-            throw BackupException(BackupException.Reason.NOT_A_BACKUP, "This file is not an Inventory backup")
+            throw BackupException(BackupException.Reason.NOT_A_BACKUP, "This file is not a Catalogic backup")
         }
         val manifest = parseManifest(zip)
         onManifest(manifest)

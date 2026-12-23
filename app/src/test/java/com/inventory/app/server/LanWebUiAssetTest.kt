@@ -163,6 +163,18 @@ class LanWebUiAssetTest {
         }
 
     @Test
+    fun `pages carry the Catalogic name`() =
+        testServer {
+            val html = client.get("/").bodyAsText()
+            assertTrue(html.contains("<title>Catalogic — LAN Workspace</title>"))
+            assertTrue(html.contains("""<span class="brand-name">Catalogic</span>"""))
+            assertTrue(html.contains("<h1>Catalogic LAN</h1>"))
+            val script = client.get("/app.js").bodyAsText()
+            assertFalse("Old name in a page title", script.contains("— Inventory LAN'"))
+            assertTrue(client.get("/favicon.svg").bodyAsText().contains("Catalogic"))
+        }
+
+    @Test
     fun `favicon assets return 200 with exact Content-Type`() =
         testServer {
             val svg = client.get("/favicon.svg")
