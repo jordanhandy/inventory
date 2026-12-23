@@ -1,7 +1,7 @@
 # Phase 3 Design: Privacy-First AI
 
 **Issues:** #17, #19, #10, #12 (Milestone 3)
-**Status:** Draft for review
+**Status:** Approved 2026-12-22
 **Depends on:** Phase 2, for the Keystore helper and the rule that `ai.*` settings stay out of backups
 
 ## Goal
