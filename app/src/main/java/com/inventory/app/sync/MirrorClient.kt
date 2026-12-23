@@ -123,7 +123,7 @@ class MirrorClient(private val base: URL, private val token: String, private val
                     throw when (e) {
                         is SSLHandshakeException, is SSLPeerUnverifiedException ->
                             SyncException(Reason.BAD_ADDRESS, "The mirror's security certificate is not trusted", e)
-                        else -> SyncException(Reason.OFFLINE, "Could not reach the mirror. It is tried again later.", e)
+                        else -> SyncException(Reason.OFFLINE, "Could not reach the mirror", e)
                     }
                 } finally {
                     closer.cancel()
