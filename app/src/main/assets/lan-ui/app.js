@@ -930,6 +930,8 @@
     $('item-drawer-subtitle').textContent = isEdit ? (item.assetId || item.id.slice(0, 8)) : '';
     $('item-delete-btn').hidden = !isEdit;
     $('item-save-btn').textContent = isEdit ? 'Save changes' : 'Create item';
+    $('item-save-another-btn').hidden = isEdit;
+    $('item-more').open = isEdit;
 
     $('item-name').value = item?.name || '';
     $('item-description').value = item?.description || '';
@@ -1054,6 +1056,7 @@
     const priceCents = parsePriceToCents($('item-price').value);
     if (Number.isNaN(priceCents)) {
       showAlert($('item-form-error'), 'Purchase price must be a non-negative number.');
+      $('item-more').open = true;
       $('item-price').focus();
       return;
     }
@@ -1078,8 +1081,9 @@
       labelIds: Array.from(state.editingItemLabelIds),
     };
 
-    const saveBtn = $('item-save-btn');
-    saveBtn.disabled = true;
+    const saveBtns = [$('item-save-btn'), $('item-save-another-btn')];
+    for (const btn of saveBtns) btn.disabled = true;
+    const addAnother = e.submitter === $('item-save-another-btn');
     const isCreate = !state.editingItem;
     try {
       const saved = isCreate
@@ -1098,6 +1102,13 @@
       if (uploadFailed) {
         fillItemDrawerForm();
         toast('Item saved, but one or more uploads failed.', 'error');
+      } else if (addAnother) {
+        await openItemDrawer();
+        // Several things from one place usually share these.
+        $('item-location').value = payload.locationId || '';
+        state.editingItemLabelIds = new Set(payload.labelIds);
+        renderItemLabelPicker();
+        toast('Added ' + payload.name + '.', 'success');
       } else {
         $('item-drawer').close();
         toast(isCreate ? 'Item created.' : 'Item updated.', 'success');
@@ -1106,7 +1117,7 @@
       if (err?.status === 401) return;
       showAlert($('item-form-error'), err?.message || 'Failed to save item.');
     } finally {
-      saveBtn.disabled = false;
+      for (const btn of saveBtns) btn.disabled = false;
     }
   }
 
@@ -2384,10 +2395,13 @@
 
     // Rich media upload
     $('media-choose-btn').addEventListener('click', () => $('media-file-input').click());
-    $('media-file-input').addEventListener('change', (e) => {
-      handleMediaFilesSelected(e.target.files);
-      e.target.value = '';
-    });
+    $('media-camera-btn').addEventListener('click', () => $('media-camera-input').click());
+    for (const id of ['media-file-input', 'media-camera-input']) {
+      $(id).addEventListener('change', (e) => {
+        handleMediaFilesSelected(e.target.files);
+        e.target.value = '';
+      });
+    }
     wireDropzone($('media-dropzone'), handleMediaFilesSelected);
 
     // Media viewer

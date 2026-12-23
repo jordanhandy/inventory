@@ -471,4 +471,47 @@ class ItemsViewModelTest {
         assertEquals("No space left", vm.uiState.value.statusMessage)
         assertTrue(repository.listAttachmentsForItem("item-drill").isEmpty())
     }
+
+    private fun photo(name: String) = PendingFile("test:$name", name, "image/jpeg", null)
+
+    @Test
+    fun newItem_isSavedWithItsFiles() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        val result = vm.saveNewItem(ItemDraft(id = "new-1", name = "Lamp"), listOf(photo("a.jpg"), photo("b.jpg"))) { it.name.byteInputStream() }
+        assertEquals("new-1", (result as NewItemResult.Saved).item.id)
+        assertEquals(emptyList<PendingFile>(), result.failed)
+        val files = repository.listAttachmentsForItem("new-1")
+        assertEquals(setOf("a.jpg", "b.jpg"), files.map { it.originalFilename }.toSet())
+        assertEquals("a.jpg", files.single { it.isPrimary }.originalFilename)
+    }
+
+    @Test
+    fun newItem_reportsUnreadableFilesAndASecondSaveDoesNotDuplicateTheItem() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        val draft = ItemDraft(id = "new-1", name = "Lamp")
+        val bad = photo("bad.jpg")
+        val first = vm.saveNewItem(draft, listOf(bad, photo("good.jpg"))) { if (it == bad) null else it.name.byteInputStream() }
+        assertEquals(listOf(bad), (first as NewItemResult.Saved).failed)
+        val second = vm.saveNewItem(draft, first.failed) { it.name.byteInputStream() }
+        assertEquals(emptyList<PendingFile>(), (second as NewItemResult.Saved).failed)
+        advanceUntilIdle()
+        assertEquals(listOf("new-1"), vm.uiState.value.items.map { it.item.id })
+        assertEquals(2, repository.listAttachmentsForItem("new-1").size)
+    }
+
+    @Test
+    fun newItem_withoutANameSavesNothing() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        var opened = false
+        val result = vm.saveNewItem(ItemDraft(id = "new-1"), listOf(photo("a.jpg"))) { opened = true; null }
+        assertTrue((result as NewItemResult.NotSaved).reason is ItemSaveResult.Invalid)
+        assertFalse(opened)
+        assertNull(repository.getItem("new-1"))
+    }
+
+    @Test
+    fun nextDraft_keepsOnlyLocationAndLabels() {
+        val draft = ItemDraft(id = "a", name = "Lamp", locationId = "loc", labelIds = listOf("l"), notes = "n", quantityText = "3")
+        assertEquals(ItemDraft(id = "b", locationId = "loc", labelIds = listOf("l")), draft.next("b"))
+    }
 }

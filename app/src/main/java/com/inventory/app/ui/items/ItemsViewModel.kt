@@ -30,10 +30,12 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.io.Serializable
 import java.util.concurrent.atomic.AtomicInteger
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -82,7 +84,19 @@ data class ItemDraft(
     val notes: String = "",
     val customFields: List<Pair<String, String>> = emptyList(),
     val archived: Boolean = false,
-)
+) : Serializable {
+    /** For adding several things from one place in a row. */
+    fun next(id: String) = ItemDraft(id = id, locationId = locationId, labelIds = labelIds)
+}
+
+/** A file chosen before its item exists. Serializable, so that it survives when Android recreates the screen. */
+data class PendingFile(val uri: String, val name: String, val mimeType: String, val sizeBytes: Long?) : Serializable
+
+sealed interface NewItemResult {
+    /** [failed] files are not attached. */
+    data class Saved(val item: Item, val failed: List<PendingFile>) : NewItemResult
+    data class NotSaved(val reason: ItemSaveResult) : NewItemResult
+}
 
 data class ItemValidationErrors(
     val nameError: String? = null,
@@ -367,6 +381,22 @@ class ItemsViewModel(
             ItemSaveResult.Error(e.message ?: "Failed to save item")
         }
     }
+
+    /** The draft must have an ID, so that saving again after a failed file updates the same item. */
+    suspend fun saveNewItem(draft: ItemDraft, files: List<PendingFile>, open: (PendingFile) -> InputStream?): NewItemResult =
+        // In the view model's scope, so that leaving the screen does not cut the files off.
+        viewModelScope.async {
+            requireNotNull(draft.id)
+            when (val saved = saveItem(draft)) {
+                is ItemSaveResult.Saved -> NewItemResult.Saved(
+                    saved.item,
+                    files.filter { file ->
+                        addAttachmentFromStream(saved.item.id, file.name, file.mimeType, file.sizeBytes) { open(file) }.isFailure
+                    },
+                )
+                else -> NewItemResult.NotSaved(saved)
+            }
+        }.await()
 
     suspend fun deleteItem(itemId: String): Result<Unit> = try {
         repository.deleteItem(itemId)
