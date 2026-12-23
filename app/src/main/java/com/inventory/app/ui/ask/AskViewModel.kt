@@ -34,7 +34,10 @@ data class Exchange(
     val done: Boolean = false,
     val sent: SentTurn? = null,
     val error: String? = null,
-)
+) {
+    /** Neither finished nor failed. Once nothing runs any more, that means the user stopped it. */
+    val interrupted: Boolean get() = !done && error == null
+}
 
 data class AskUiState(
     val exchanges: List<Exchange> = emptyList(),

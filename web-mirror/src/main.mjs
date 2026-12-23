@@ -11,7 +11,6 @@ try {
 }
 const store = openStore(config.dataDir);
 const server = createServer({ store, ...config });
-server.requestTimeout = 60 * 60_000; // Large videos over a slow connection.
 server.listen(config.port, () => console.log(`Inventory mirror is listening on port ${config.port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {

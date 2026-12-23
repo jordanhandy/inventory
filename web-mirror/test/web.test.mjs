@@ -167,6 +167,7 @@ test('only known media types open in the browser', async (t) => {
     assert.ok(response.headers.get('content-disposition').startsWith(inline ? 'inline' : 'attachment'), type);
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('x-evil'), null);
+    assert.match(response.headers.get('content-security-policy') ?? '', /^default-src 'none';/);
   }
 });
 

@@ -63,6 +63,8 @@ class WebSyncViewModel(
         "Sync finished"
     }
 
+    fun stop() = engine.stop()
+
     fun recover() = guarded {
         engine.recover()
         "Inventory restored from the mirror"
