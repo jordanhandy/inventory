@@ -16,8 +16,8 @@ import androidx.room.RoomDatabase
         ServerTokenEntity::class,
         SyncMetaEntity::class,
     ],
-    version = 1,
-    exportSchema = false,
+    version = InventoryDatabase.SCHEMA_VERSION,
+    exportSchema = true,
 )
 abstract class InventoryDatabase : RoomDatabase() {
     abstract fun locationDao(): LocationDao
@@ -28,6 +28,7 @@ abstract class InventoryDatabase : RoomDatabase() {
     abstract fun syncMetaDao(): SyncMetaDao
 
     companion object {
+        const val SCHEMA_VERSION = 1
         const val DATABASE_NAME = "inventory.db"
 
         fun build(context: Context, name: String = DATABASE_NAME): InventoryDatabase =
