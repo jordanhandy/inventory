@@ -236,3 +236,29 @@ test('the page is self-contained and never writes HTML from data', async (t) => 
   }
   for (const route of ['/../src/server.mjs', '/%2e%2e/package.json', '/src/main.mjs', '/nothing']) assert.equal((await fetch(m.base + route)).status, 404, route);
 });
+
+test('report summarizes active items, currencies, price tiers, and location rollups', async (t) => {
+  const m = await opened(t, {
+    locations: [row('home', { name: 'Home' }), row('office', { name: 'Office', parentId: 'home' })],
+    labels: [row('tech', { name: 'Tech', colorHex: '#000000' })],
+    items: [
+      item('i1', { name: 'Laptop', locationId: 'office', quantity: 1, purchasePriceCents: 120000, currency: 'USD' }),
+      item('i2', { name: 'Cable', locationId: 'office', quantity: 3, purchasePriceCents: 1000, currency: 'CAD' }),
+      item('i3', { name: 'Box', locationId: null, quantity: 2, purchasePriceCents: null }),
+      item('i4', { name: 'Old', locationId: 'home', quantity: 1, purchasePriceCents: 50000, archived: true }),
+    ],
+  });
+  const res = await m.get('/api/report');
+  assert.equal(res.status, 200);
+  const report = await res.json();
+  assert.equal(report.totalItems, 3);
+  assert.equal(report.totalUnits, 6);
+  assert.equal(report.pricedItems, 2);
+  assert.equal(report.unpricedItems, 1);
+  assert.equal(report.archivedItems, 1);
+  assert.equal(report.currencyTotals.length, 2);
+  assert.equal(report.topValuedItems[0].itemId, 'i1');
+  const homeRow = report.locationSummaries.find((r) => r.locationId === 'home');
+  assert.equal(homeRow.itemCount, 2);
+  assert.equal(homeRow.unitCount, 4);
+});

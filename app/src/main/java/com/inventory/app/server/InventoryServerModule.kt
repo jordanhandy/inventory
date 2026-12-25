@@ -4,6 +4,8 @@ import com.inventory.app.backup.copyInterruptibly
 import com.inventory.app.ai.AiException
 import com.inventory.app.ai.AiQueryEngine
 import com.inventory.app.backup.BackupException
+import com.inventory.app.data.CurrencySettingsStore
+import com.inventory.app.importer.HomeboxCsvExporter
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
@@ -21,6 +23,7 @@ import com.inventory.app.model.SearchField
 import com.inventory.app.model.ServerSession
 import com.inventory.app.model.StoredBlob
 import com.inventory.app.model.ThumbnailGenerator
+import com.inventory.app.model.normalizeCurrencyCode
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -55,6 +58,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.util.AttributeKey
@@ -108,6 +112,7 @@ fun Application.inventoryServerModule(
     backups: LanBackups? = null,
     ai: AiQueryEngine? = null,
     sync: LanSync? = null,
+    currencySettings: CurrencySettingsStore? = null,
 ) {
     install(ContentNegotiation) {
         json(
@@ -856,6 +861,43 @@ fun Application.inventoryServerModule(
             ai?.let { engine -> aiRoutes(engine, clock) { it.attributes[AuthenticatedSessionKey].id } }
 
             sync?.let { syncRoutes(it) }
+
+            route("/settings/currency") {
+                get {
+                    val code = currencySettings?.load() ?: CurrencySettingsStore.DEFAULT_CURRENCY
+                    call.respond(CurrencySettingsDto(defaultCurrency = code))
+                }
+                put {
+                    val req = call.receive<CurrencySettingsDto>()
+                    val normalized = normalizeCurrencyCode(req.defaultCurrency)
+                        ?: throw IllegalArgumentException("Currency must be a 3-letter ISO code")
+                    val saved = currencySettings?.save(normalized) ?: normalized
+                    call.respond(CurrencySettingsDto(defaultCurrency = saved))
+                }
+            }
+
+            get("/export/homebox.csv") {
+                val allItems = mutableListOf<com.inventory.app.model.ItemDetail>()
+                var offset = 0
+                val pageSize = 500
+                while (true) {
+                    val page = repository.listItems(ItemQuery(archived = null, limit = pageSize, offset = offset))
+                    allItems.addAll(page)
+                    if (page.size < pageSize) break
+                    offset += page.size
+                }
+                val locations = repository.listLocations()
+                val csv = HomeboxCsvExporter().exportToString(allItems, locations)
+                call.response.header(
+                    HttpHeaders.ContentDisposition,
+                    "attachment; filename=\"catalogic-homebox-export.csv\"",
+                )
+                call.response.header("X-Content-Type-Options", "nosniff")
+                call.respondBytes(
+                    bytes = csv.toByteArray(Charsets.UTF_8),
+                    contentType = ContentType.Text.CSV.withParameter("charset", "utf-8"),
+                )
+            }
 
             get("/stats") {
                 val mediaBytes = blobStore.totalMediaBytes()

@@ -111,6 +111,7 @@ export function createWeb({ store, viewPassword, loginDelayMs = 1_000, now = Dat
 
     if (pathname.startsWith('/files/')) return sendFile(request, response, pathname.slice('/files/'.length));
     if (pathname === '/api/status') return sendJson(response, 200, store.status());
+    if (pathname === '/api/report') return sendJson(response, 200, store.report());
     if (pathname === '/api/locations') return sendJson(response, 200, store.locations());
     if (pathname === '/api/labels') return sendJson(response, 200, store.labels());
     if (pathname === '/api/items') {

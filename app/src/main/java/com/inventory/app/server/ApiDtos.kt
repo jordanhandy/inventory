@@ -235,6 +235,11 @@ data class ImportReportDto(
 )
 
 @Serializable
+data class CurrencySettingsDto(
+    val defaultCurrency: String,
+)
+
+@Serializable
 data class StatsDto(
     val itemCount: Int,
     val locationCount: Int,

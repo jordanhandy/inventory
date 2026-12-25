@@ -828,25 +828,38 @@ private fun LocationPickerDialog(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var query by remember { mutableStateOf("") }
+    val options = remember(locations) { com.inventory.app.model.buildLocationOptions(locations) }
+    val filtered = remember(options, query) { com.inventory.app.model.filterLocationOptions(options, query) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                item(key = "none") {
-                    TextButton(
-                        onClick = { onSelect(null) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("No location", modifier = Modifier.fillMaxWidth())
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search locations…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+                    item(key = "none") {
+                        TextButton(
+                            onClick = { onSelect(null) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("No location", modifier = Modifier.fillMaxWidth())
+                        }
                     }
-                }
-                items(locations, key = { it.id }) { loc ->
-                    TextButton(
-                        onClick = { onSelect(loc.id) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(loc.name, modifier = Modifier.fillMaxWidth())
+                    items(filtered, key = { it.id }) { opt ->
+                        TextButton(
+                            onClick = { onSelect(opt.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(opt.displayPath, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }

@@ -1,5 +1,7 @@
 package com.inventory.app.ui.tools
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,10 +24,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +42,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,21 +54,29 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.inventory.app.data.CurrencySettingsStore
 import com.inventory.app.model.StorageStats
+import com.inventory.app.server.LanServerState
+import com.inventory.app.ui.common.CurrencyDropdown
 import com.inventory.app.ui.theme.DisplayMode
 import com.inventory.app.ui.theme.DisplaySettings
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsScreen(
     viewModel: ToolsViewModel,
+    serverState: LanServerState,
+    onOpenServer: () -> Unit,
     onOpenLabels: () -> Unit,
     onOpenImportWizard: () -> Unit,
     onOpenBackups: () -> Unit,
@@ -70,14 +84,42 @@ fun ToolsScreen(
     onOpenAiSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     display: DisplaySettings,
+    currencySettings: CurrencySettingsStore,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val out = context.contentResolver.openOutputStream(uri)
+            if (out == null) {
+                snackbarHostState.showSnackbar("Could not open export file")
+                return@launch
+            }
+            val result = viewModel.exportHomeboxCsv(out)
+            result.fold(
+                onSuccess = { count ->
+                    snackbarHostState.showSnackbar("Exported $count ${if (count == 1) "item" else "items"} for Homebox")
+                },
+                onFailure = { error ->
+                    snackbarHostState.showSnackbar(error.message ?: "Export failed")
+                },
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshStorageStats()
+        currencySettings.load()
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(title = { Text("Tools") })
         },
@@ -103,6 +145,22 @@ fun ToolsScreen(
                     text = "Manage & Import",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            item(key = "server-card") {
+                val serverSubtitle = if (serverState.running && serverState.url != null) {
+                    "Running at ${serverState.url}"
+                } else if (serverState.running) {
+                    "Running on local Wi-Fi"
+                } else {
+                    "Stopped — access your inventory from a desktop browser"
+                }
+                ToolNavigationCard(
+                    icon = Icons.Rounded.Wifi,
+                    title = "LAN Server",
+                    subtitle = serverSubtitle,
+                    onClick = onOpenServer,
                 )
             }
 
@@ -151,6 +209,17 @@ fun ToolsScreen(
                 )
             }
 
+            item(key = "export-homebox-card") {
+                ToolNavigationCard(
+                    icon = Icons.Rounded.FileDownload,
+                    title = "Export for Homebox (CSV)",
+                    subtitle = "Save a Homebox-compatible CSV with locations, labels, prices, and custom fields",
+                    onClick = { exportCsvLauncher.launch("catalogic-homebox-export.csv") },
+                )
+            }
+
+            item(key = "currency-card") { DefaultCurrencyCard(currencySettings) }
+
             item(key = "display-card") { DisplayCard(display) }
 
             item(key = "about-card") {
@@ -161,6 +230,29 @@ fun ToolsScreen(
                     onClick = onOpenAbout,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DefaultCurrencyCard(currencySettings: CurrencySettingsStore) {
+    val selected by currencySettings.defaultCurrency.collectAsState()
+    val scope = rememberCoroutineScope()
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Default Currency", style = MaterialTheme.typography.titleMedium)
+            CurrencyDropdown(
+                selectedCode = selected,
+                onSelectCurrency = { code ->
+                    scope.launch { currencySettings.save(code) }
+                },
+                label = "Default currency for new items",
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

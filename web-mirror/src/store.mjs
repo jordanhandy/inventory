@@ -288,6 +288,139 @@ export function openStore(dataDir, { now = Date.now } = {}) {
       return { id, name, colorHex };
     }),
 
+    report() {
+      const allItems = sql('SELECT json FROM items WHERE deleted = 0').all().map((row) => JSON.parse(row.json));
+      const allLocations = sql('SELECT json FROM locations WHERE deleted = 0').all().map((row) => JSON.parse(row.json));
+      const totalLabels = count('FROM labels WHERE deleted = 0');
+      const locById = new Map(allLocations.map((l) => [l.id, l]));
+      const pathOf = (id) => {
+        const parts = [];
+        const seen = new Set();
+        for (let at = id; at && !seen.has(at);) {
+          seen.add(at);
+          const loc = locById.get(at);
+          if (!loc) break;
+          parts.unshift(loc.name);
+          at = loc.parentId;
+        }
+        return parts.join(' › ');
+      };
+
+      const active = allItems.filter((item) => !item.archived);
+      const archivedItems = allItems.length - active.length;
+      let totalUnits = 0;
+      let pricedItems = 0;
+      let unpricedItems = 0;
+      const currencyMap = new Map();
+      const tiers = [
+        { key: 'UNPRICED', label: 'Unpriced', itemCount: 0 },
+        { key: 'UNDER_100', label: 'Under 100', itemCount: 0 },
+        { key: 'FROM_100_TO_499', label: '100 – 499', itemCount: 0 },
+        { key: 'FROM_500_TO_999', label: '500 – 999', itemCount: 0 },
+        { key: 'OVER_1000', label: '1,000+', itemCount: 0 },
+      ];
+      const topCandidates = [];
+      const locAcc = new Map();
+      const creditLoc = (key, qty, currency, lineValue) => {
+        let entry = locAcc.get(key);
+        if (!entry) {
+          entry = { itemCount: 0, unitCount: 0, totalsByCurrency: {} };
+          locAcc.set(key, entry);
+        }
+        entry.itemCount += 1;
+        entry.unitCount += qty;
+        if (lineValue != null) {
+          entry.totalsByCurrency[currency] = (entry.totalsByCurrency[currency] ?? 0) + lineValue;
+        }
+      };
+
+      for (const item of active) {
+        const qty = Math.max(0, Number(item.quantity ?? 1));
+        const mult = Math.max(1, qty);
+        totalUnits += qty;
+        const price = item.purchasePriceCents;
+        const currency = (item.currency || 'USD').toUpperCase();
+        const lineValue = price != null ? price * mult : null;
+
+        if (price != null) {
+          pricedItems += 1;
+          const cur = currencyMap.get(currency) ?? { currency, totalValueCents: 0, itemCount: 0, unitCount: 0 };
+          cur.totalValueCents += lineValue;
+          cur.itemCount += 1;
+          cur.unitCount += qty;
+          currencyMap.set(currency, cur);
+          if (price < 10_000) tiers[1].itemCount += 1;
+          else if (price < 50_000) tiers[2].itemCount += 1;
+          else if (price < 100_000) tiers[3].itemCount += 1;
+          else tiers[4].itemCount += 1;
+          topCandidates.push({
+            itemId: item.id,
+            name: item.name,
+            locationPath: item.locationId && locById.has(item.locationId) ? pathOf(item.locationId) : null,
+            quantity: qty,
+            lineValueCents: lineValue,
+            currency,
+          });
+        } else {
+          unpricedItems += 1;
+          tiers[0].itemCount += 1;
+        }
+
+        if (!item.locationId || !locById.has(item.locationId)) {
+          creditLoc(null, qty, currency, lineValue);
+        } else {
+          const seen = new Set();
+          for (let at = item.locationId; at && !seen.has(at);) {
+            seen.add(at);
+            const loc = locById.get(at);
+            if (!loc) break;
+            creditLoc(loc.id, qty, currency, lineValue);
+            at = loc.parentId;
+          }
+        }
+      }
+
+      const currencyTotals = [...currencyMap.values()].sort((a, b) => b.totalValueCents - a.totalValueCents);
+      const topValuedItems = topCandidates
+        .sort((a, b) => b.lineValueCents - a.lineValueCents || a.name.localeCompare(b.name))
+        .slice(0, 8);
+      const locationSummaries = [];
+      for (const loc of allLocations) {
+        const acc = locAcc.get(loc.id);
+        if (!acc) continue;
+        locationSummaries.push({
+          locationId: loc.id,
+          name: loc.name,
+          displayPath: pathOf(loc.id),
+          ...acc,
+        });
+      }
+      const unassigned = locAcc.get(null);
+      if (unassigned) {
+        locationSummaries.push({ locationId: null, name: 'Unassigned', displayPath: 'Unassigned', ...unassigned });
+      }
+      locationSummaries.sort((a, b) => {
+        if ((a.locationId == null) !== (b.locationId == null)) return a.locationId == null ? 1 : -1;
+        const valA = Object.values(a.totalsByCurrency).reduce((s, n) => s + n, 0);
+        const valB = Object.values(b.totalsByCurrency).reduce((s, n) => s + n, 0);
+        return valB - valA || b.itemCount - a.itemCount || a.displayPath.localeCompare(b.displayPath);
+      });
+
+      return {
+        totalItems: active.length,
+        totalUnits,
+        pricedItems,
+        unpricedItems,
+        archivedItems,
+        totalLocations: allLocations.length,
+        totalLabels,
+        currencyTotals,
+        priceTiers: tiers,
+        topValuedItems,
+        locationSummaries,
+      };
+    },
+
     /** Type and name of a file, from an attachment that uses it. */
     fileInfo(sha) {
       const found = sql(`SELECT a.json ${ACTIVE_FILES} AND a.sha256 = ? ORDER BY a.id LIMIT 1`).get(sha);

@@ -22,6 +22,7 @@ class InventoryApplication : Application() {
                 backups = LanBackups(container.backupEngine, container.backupSettings),
                 ai = container.aiEngine,
                 sync = LanSync(container.syncEngine, container.syncSettings, container.appScope),
+                currencySettings = container.currencySettings,
             )
         }
     }
