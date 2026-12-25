@@ -243,5 +243,20 @@
         body: { importToken, conflictMode },
       });
     },
+
+    getCurrencySettings() {
+      return request('/settings/currency');
+    },
+
+    setCurrencySettings(defaultCurrency) {
+      return request('/settings/currency', {
+        method: 'PUT',
+        body: { defaultCurrency },
+      });
+    },
+
+    homeboxExportUrl() {
+      return '/api/v1/export/homebox.csv';
+    },
   };
 })(window);

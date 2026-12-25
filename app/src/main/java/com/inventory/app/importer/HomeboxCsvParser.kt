@@ -129,6 +129,7 @@ class HomeboxCsvParser {
                         warrantyExpiresAt = value
                     }
 
+                    "import_ref", "importref" -> Unit // Homebox deduplication key; not a custom field
                     "archived" -> {
                         val parsed = parseBoolean(value)
                         if (parsed == null) {
@@ -144,7 +145,22 @@ class HomeboxCsvParser {
                         }
                     }
 
-                    else -> customFields[header.rawName] = value
+                    else -> {
+                        if (header.normalized == "field.currency") {
+                            if (currency == null) currency = value.uppercase()
+                        } else if (header.normalized.startsWith("field.")) {
+                            val fieldName = header.rawName
+                                .removePrefix("HB.field.")
+                                .removePrefix("hb.field.")
+                                .removePrefix("field.")
+                                .trim()
+                            if (fieldName.isNotEmpty()) {
+                                customFields[fieldName] = value
+                            }
+                        } else {
+                            customFields[header.rawName] = value
+                        }
+                    }
                 }
             }
 

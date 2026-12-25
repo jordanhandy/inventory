@@ -76,3 +76,33 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   button { transition: none; }
   button:active { scale: none; }
 }
+
+.report-panel {
+  margin-bottom: 1rem;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 10px;
+  padding: 0.65rem 0.9rem;
+}
+.report-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.report-card {
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, #d0d7de);
+}
+.report-card h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+.report-card p {
+  margin: 0.25rem 0;
+  font-size: 0.88rem;
+}

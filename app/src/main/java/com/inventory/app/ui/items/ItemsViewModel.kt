@@ -3,6 +3,7 @@ package com.inventory.app.ui.items
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.inventory.app.data.CurrencySettingsStore
 import com.inventory.app.data.SearchSettingsStore
 import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
@@ -17,6 +18,7 @@ import com.inventory.app.model.Location
 import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.SearchField
 import com.inventory.app.model.ThumbnailGenerator
+import com.inventory.app.model.formatMoney
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,7 @@ data class ItemsUiState(
     val selectedLocationId: String? = null,
     val selectedLabelId: String? = null,
     val showArchived: Boolean = false,
+    val defaultCurrency: String = CurrencySettingsStore.DEFAULT_CURRENCY,
     val selectedItemIds: Set<String> = emptySet(),
     val isApplyingBulkAction: Boolean = false,
     val isImportingMedia: Boolean = false,
@@ -86,7 +89,7 @@ data class ItemDraft(
     val archived: Boolean = false,
 ) : Serializable {
     /** For adding several things from one place in a row. */
-    fun next(id: String) = ItemDraft(id = id, locationId = locationId, labelIds = labelIds)
+    fun next(id: String) = ItemDraft(id = id, locationId = locationId, labelIds = labelIds, currency = currency)
 }
 
 /** A file chosen before its item exists. Serializable, so that it survives when Android recreates the screen. */
@@ -137,6 +140,7 @@ class ItemsViewModel(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val loadSearchFields: suspend () -> Set<SearchField> = { SearchField.STANDARD },
     private val saveSearchFields: suspend (Set<SearchField>) -> Unit = {},
+    private val currencySettings: CurrencySettingsStore? = null,
 ) : ViewModel() {
     private val filterFlow = MutableStateFlow(ItemsFilter())
     private val retryTrigger = MutableStateFlow(0)
@@ -148,6 +152,14 @@ class ItemsViewModel(
     init {
         observeInventory()
         viewModelScope.launch { showSearchFields(loadSearchFields()) }
+        if (currencySettings != null) {
+            viewModelScope.launch { currencySettings.load() }
+            viewModelScope.launch {
+                currencySettings.defaultCurrency.collect { code ->
+                    _uiState.update { it.copy(defaultCurrency = code) }
+                }
+            }
+        }
     }
 
     private fun showSearchFields(fields: Set<SearchField>) {
@@ -665,22 +677,15 @@ class ItemsViewModel(
             }.toPlainString()
         }
 
-        fun formatCurrency(cents: Long, currencyCode: String): String {
-            val amount = BigDecimal.valueOf(cents, 2)
-            return try {
-                val format = NumberFormat.getCurrencyInstance(Locale.getDefault())
-                format.currency = Currency.getInstance(currencyCode.uppercase(Locale.ROOT))
-                format.format(amount)
-            } catch (_: Exception) {
-                "${currencyCode.uppercase(Locale.ROOT)} ${amount.toPlainString()}"
-            }
-        }
+        fun formatCurrency(cents: Long, currencyCode: String): String =
+            formatMoney(cents, currencyCode)
 
         fun factory(
             repository: InventoryRepository,
             blobStore: MediaBlobStore,
             thumbnailGenerator: ThumbnailGenerator,
             searchSettings: SearchSettingsStore,
+            currencySettings: CurrencySettingsStore? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -690,6 +695,7 @@ class ItemsViewModel(
                     thumbnailGenerator = thumbnailGenerator,
                     loadSearchFields = searchSettings::load,
                     saveSearchFields = searchSettings::save,
+                    currencySettings = currencySettings,
                 ) as T
         }
     }

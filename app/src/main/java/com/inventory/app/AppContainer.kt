@@ -29,6 +29,7 @@ import com.inventory.app.backup.KeystoreSecretStore
 import com.inventory.app.backup.LocalBackupEngine
 import com.inventory.app.backup.SafBackupDestination
 import com.inventory.app.backup.SecretStore
+import com.inventory.app.data.CurrencySettingsStore
 import com.inventory.app.data.InventoryDatabase
 import com.inventory.app.data.InventorySnapshotStore
 import com.inventory.app.data.RoomInventoryRepository
@@ -107,6 +108,7 @@ class AppContainer(context: Context) {
     val webSyncScheduler = WebSyncScheduler(appContext)
 
     val displaySettings = DisplaySettings(appContext)
+    val currencySettings = CurrencySettingsStore(database.syncMetaDao())
     val searchSettings = SearchSettingsStore(database.syncMetaDao())
     val chats = ChatDatabase.build(appContext)
     val aiSettings = AiSettingsStore(database.syncMetaDao())

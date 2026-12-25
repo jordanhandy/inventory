@@ -8,15 +8,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.QuestionAnswer
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -37,6 +38,8 @@ import com.inventory.app.ui.about.LicenseTextScreen
 import com.inventory.app.ui.about.Terms
 import com.inventory.app.ui.ask.AskScreen
 import com.inventory.app.ui.ask.AskViewModel
+import com.inventory.app.ui.home.HomeScreen
+import com.inventory.app.ui.home.HomeViewModel
 import com.inventory.app.ui.items.ItemDetailScreen
 import com.inventory.app.ui.items.ItemEditorScreen
 import com.inventory.app.ui.items.ItemsScreen
@@ -61,10 +64,10 @@ enum class AppTab(
     val label: String,
     val icon: ImageVector,
 ) {
+    HOME("home", "Home", Icons.Rounded.Home),
     ITEMS("items", "Items", Icons.Rounded.Inventory2),
     LOCATIONS("locations", "Locations", Icons.Rounded.FolderOpen),
     ASK("ask", "Ask", Icons.Rounded.QuestionAnswer),
-    SERVER("server", "Server", Icons.Rounded.Wifi),
     TOOLS("tools", "Tools", Icons.Rounded.Build),
 }
 
@@ -72,6 +75,7 @@ object Routes {
     const val ITEM_NEW = "item/new"
     const val ITEM_DETAIL = "item/{itemId}"
     const val ITEM_EDIT = "item/{itemId}/edit"
+    const val SERVER = "tools/server"
     const val LABELS = "tools/labels"
     const val IMPORT_WIZARD = "tools/import"
     const val BACKUPS = "tools/backups"
@@ -91,12 +95,19 @@ fun AppNavHost(
 ) {
     val navController = rememberNavController()
     val appContext = LocalContext.current.applicationContext
+    val homeViewModel: HomeViewModel = viewModel(
+        factory = HomeViewModel.factory(
+            repository = container.repository,
+            currencySettings = container.currencySettings,
+        ),
+    )
     val itemsViewModel: ItemsViewModel = viewModel(
         factory = ItemsViewModel.factory(
             repository = container.repository,
             blobStore = container.blobStore,
             thumbnailGenerator = container.thumbnailGenerator,
             searchSettings = container.searchSettings,
+            currencySettings = container.currencySettings,
         ),
     )
     val locationsViewModel: LocationsViewModel = viewModel(
@@ -160,12 +171,35 @@ fun AppNavHost(
         val bottomPadding = PaddingValues(bottom = outerPadding.calculateBottomPadding())
         NavHost(
             navController = navController,
-            startDestination = AppTab.ITEMS.route,
+            startDestination = AppTab.HOME.route,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottomPadding)
                 .consumeWindowInsets(bottomPadding),
         ) {
+            composable(AppTab.HOME.route) {
+                HomeScreen(
+                    viewModel = homeViewModel,
+                    onAddItemClick = { navController.navigate(Routes.ITEM_NEW) },
+                    onBrowseItemsClick = {
+                        navController.navigate(AppTab.ITEMS.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onItemClick = { id -> navController.navigate(Routes.itemDetail(id)) },
+                    onLocationClick = { locationId ->
+                        itemsViewModel.onLocationFilterChange(locationId)
+                        navController.navigate(AppTab.ITEMS.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onImportClick = { navController.navigate(Routes.IMPORT_WIZARD) },
+                )
+            }
             composable(AppTab.ITEMS.route) {
                 ItemsScreen(
                     viewModel = itemsViewModel,
@@ -203,12 +237,12 @@ fun AppNavHost(
                     onOpenSettings = { navController.navigate(Routes.AI_SETTINGS) },
                 )
             }
-            composable(AppTab.SERVER.route) {
-                ServerScreen(viewModel = serverViewModel)
-            }
             composable(AppTab.TOOLS.route) {
+                val lanServerState by LanServerService.state.collectAsState()
                 ToolsScreen(
                     viewModel = toolsViewModel,
+                    serverState = lanServerState,
+                    onOpenServer = { navController.navigate(Routes.SERVER) },
                     onOpenLabels = { navController.navigate(Routes.LABELS) },
                     onOpenImportWizard = { navController.navigate(Routes.IMPORT_WIZARD) },
                     onOpenBackups = { navController.navigate(Routes.BACKUPS) },
@@ -216,6 +250,13 @@ fun AppNavHost(
                     onOpenAiSettings = { navController.navigate(Routes.AI_SETTINGS) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
                     display = container.displaySettings,
+                    currencySettings = container.currencySettings,
+                )
+            }
+            composable(Routes.SERVER) {
+                ServerScreen(
+                    viewModel = serverViewModel,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(Routes.LABELS) {

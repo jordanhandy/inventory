@@ -27,6 +27,38 @@
     '#0f6b6e', '#2563eb', '#4f46e5', '#7c3aed', '#db2777',
     '#dc2626', '#d97706', '#ca8a04', '#16a34a', '#475569',
   ];
+  const COMMON_CURRENCIES = [
+    ['USD', '$', 'US Dollar'],
+    ['CAD', 'CA$', 'Canadian Dollar'],
+    ['EUR', '€', 'Euro'],
+    ['GBP', '£', 'British Pound'],
+    ['AUD', 'A$', 'Australian Dollar'],
+    ['NZD', 'NZ$', 'New Zealand Dollar'],
+    ['CHF', 'CHF', 'Swiss Franc'],
+    ['JPY', '¥', 'Japanese Yen'],
+    ['CNY', '¥', 'Chinese Yuan'],
+    ['HKD', 'HK$', 'Hong Kong Dollar'],
+    ['SGD', 'S$', 'Singapore Dollar'],
+    ['INR', '₹', 'Indian Rupee'],
+    ['KRW', '₩', 'South Korean Won'],
+    ['MXN', 'MX$', 'Mexican Peso'],
+    ['BRL', 'R$', 'Brazilian Real'],
+    ['SEK', 'kr', 'Swedish Krona'],
+    ['NOK', 'kr', 'Norwegian Krone'],
+    ['DKK', 'kr', 'Danish Krone'],
+    ['PLN', 'zł', 'Polish Zloty'],
+    ['CZK', 'Kč', 'Czech Koruna'],
+    ['ZAR', 'R', 'South African Rand'],
+    ['AED', 'AED', 'UAE Dirham'],
+    ['ILS', '₪', 'Israeli Shekel'],
+    ['TRY', '₺', 'Turkish Lira'],
+    ['THB', '฿', 'Thai Baht'],
+    ['PHP', '₱', 'Philippine Peso'],
+    ['MYR', 'RM', 'Malaysian Ringgit'],
+    ['IDR', 'Rp', 'Indonesian Rupiah'],
+    ['TWD', 'NT$', 'New Taiwan Dollar'],
+    ['SAR', 'SAR', 'Saudi Riyal'],
+  ];
   const SVG_NS = document.querySelector('svg')?.namespaceURI || '';
 
   const ICON_PATHS = {
@@ -48,7 +80,8 @@
   const state = {
     authenticated: false,
     currentSessionId: readStorage(sessionStorage, SESSION_ID_KEY),
-    activeView: 'items',
+    activeView: 'home',
+    defaultCurrency: 'USD',
     viewMode: readStorage(localStorage, VIEW_MODE_KEY) === 'grid' ? 'grid' : 'table',
     searchFields: savedSearchFields(),
     sidebarCollapsed: false,
@@ -341,19 +374,75 @@
     return excluded;
   }
 
-  function populateLocationSelect(selectEl, { includeNone = true, noneLabel = 'No location', excludeIds = new Set(), selectedId = '' } = {}) {
+  function populateCurrencySelect(selectEl, selectedCode) {
+    if (!selectEl) return;
+    const code = (selectedCode || state.defaultCurrency || 'USD').toUpperCase();
     clear(selectEl);
-    if (includeNone) {
-      selectEl.appendChild(h('option', { value: '' }, noneLabel));
+    const known = new Set(COMMON_CURRENCIES.map(([c]) => c));
+    if (/^[A-Z]{3}$/.test(code) && !known.has(code)) {
+      selectEl.appendChild(h('option', { value: code }, code));
     }
+    for (const [c, sym, name] of COMMON_CURRENCIES) {
+      selectEl.appendChild(h('option', { value: c }, `${c} (${sym}) — ${name}`));
+    }
+    selectEl.value = code;
+  }
+
+  function formatMoney(cents, currency) {
+    const code = (currency || state.defaultCurrency || 'USD').toUpperCase();
+    const amount = cents / 100;
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(amount);
+    } catch {
+      return amount.toFixed(2) + ' ' + code;
+    }
+  }
+
+  function populateLocationSelect(selectEl, { includeNone = true, noneLabel = 'No location', excludeIds = new Set(), selectedId = '' } = {}) {
     const flat = flattenLocationsWithDepth(state.locations, excludeIds);
-    for (const { loc, depth, fullPath } of flat) {
-      const prefix = depth > 0 ? '\u00A0\u00A0'.repeat(depth) + '↳ ' : '';
-      const opt = h('option', { value: loc.id, title: fullPath }, prefix + loc.name);
-      if (loc.id === selectedId) opt.selected = true;
-      selectEl.appendChild(opt);
+
+    const renderOptions = (query) => {
+      const currentVal = selectEl.value || selectedId || '';
+      const q = (query || '').trim().toLowerCase();
+      const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+      clear(selectEl);
+      if (includeNone) {
+        selectEl.appendChild(h('option', { value: '' }, noneLabel));
+      }
+      let matched = 0;
+      for (const { loc, fullPath } of flat) {
+        const hay = fullPath.toLowerCase();
+        if (terms.length > 0 && !terms.every((t) => hay.includes(t)) && loc.id !== currentVal) continue;
+        const opt = h('option', { value: loc.id, title: fullPath }, fullPath);
+        if (loc.id === currentVal) opt.selected = true;
+        selectEl.appendChild(opt);
+        matched++;
+      }
+      if (terms.length > 0 && matched === 0) {
+        const emptyOpt = h('option', { value: '', disabled: true }, 'No matching locations');
+        selectEl.appendChild(emptyOpt);
+      }
+      if (!currentVal && includeNone) selectEl.value = '';
+    };
+
+    // Attach a reusable searchable combobox filter input directly before the select once.
+    if (!selectEl._locFilterInput && selectEl.parentElement) {
+      const searchInput = h('input', {
+        type: 'search',
+        className: 'loc-combo-search',
+        placeholder: 'Search locations…',
+        'aria-label': 'Filter locations',
+      });
+      selectEl.parentElement.insertBefore(searchInput, selectEl);
+      selectEl._locFilterInput = searchInput;
+      searchInput.addEventListener('input', () => {
+        if (selectEl._renderLocOptions) selectEl._renderLocOptions(searchInput.value);
+      });
     }
-    if (!selectedId && includeNone) selectEl.value = '';
+    selectEl._renderLocOptions = renderOptions;
+    if (selectEl._locFilterInput) selectEl._locFilterInput.value = '';
+    renderOptions('');
+    selectEl.value = selectedId || '';
   }
 
   // ==================== AUTH & NAVIGATION ====================
@@ -377,7 +466,7 @@
     $('view-pair').hidden = true;
     $('app-shell').hidden = false;
     state.authenticated = true;
-    switchView(state.activeView || 'items', { loadData: false });
+    switchView(state.activeView || 'home', { loadData: false });
   }
 
   function stopLockoutTimer() {
@@ -426,16 +515,17 @@
   });
 
   function switchView(viewName, { loadData = true } = {}) {
-    const valid = ['items', 'locations', 'labels', 'ask', 'import', 'backups', 'sessions'];
-    const next = valid.includes(viewName) ? viewName : 'items';
+    const valid = ['home', 'items', 'locations', 'labels', 'ask', 'import', 'backups', 'sessions'];
+    const next = valid.includes(viewName) ? viewName : 'home';
     state.activeView = next;
 
     const titleMap = {
+      home: 'Home & Reporting',
       items: 'Items',
       locations: 'Locations',
       labels: 'Labels',
       ask: 'Ask AI',
-      import: 'Homebox Import',
+      import: 'Homebox Import & Export',
       backups: 'Backups',
       sessions: 'Storage & Sessions',
     };
@@ -456,7 +546,8 @@
     $('mobile-nav-btn').setAttribute('aria-expanded', 'false');
 
     if (loadData) {
-      if (next === 'items') refreshItems();
+      if (next === 'home') refreshHomeReport();
+      else if (next === 'items') refreshItems();
       else if (next === 'locations') refreshLocations();
       else if (next === 'labels') refreshLabels();
       else if (next === 'ask') refreshAsk();
@@ -465,12 +556,210 @@
     }
   }
 
+  async function refreshHomeReport() {
+    showAlert($('home-error'), '');
+    try {
+      const all = [];
+      let offset = 0;
+      while (offset < 5000) {
+        const res = await api.listItems({ limit: 500, offset });
+        const page = res?.items || [];
+        all.push(...page);
+        if (page.length < 500) break;
+        offset += page.length;
+      }
+      renderHomeReport(all);
+    } catch (err) {
+      if (err?.status === 401) return;
+      showAlert($('home-error'), err?.message || 'Failed to load inventory report.');
+    }
+  }
+
+  function renderHomeReport(allItems) {
+    const root = $('home-report-root');
+    if (!root) return;
+    clear(root);
+
+    const locById = new Map(state.locations.map((l) => [l.id, l]));
+    const pathOf = (id) => {
+      const parts = [];
+      const seen = new Set();
+      for (let at = id; at && !seen.has(at);) {
+        seen.add(at);
+        const loc = locById.get(at);
+        if (!loc) break;
+        parts.unshift(loc.name);
+        at = loc.parentId;
+      }
+      return parts.join(' › ');
+    };
+
+    const active = allItems.filter((it) => !it.archived);
+    const archivedCount = allItems.length - active.length;
+    let totalUnits = 0;
+    let pricedCount = 0;
+    let unpricedCount = 0;
+    const currencyMap = new Map();
+    const tiers = [
+      { label: 'Unpriced', count: 0 },
+      { label: 'Under 100', count: 0 },
+      { label: '100 – 499', count: 0 },
+      { label: '500 – 999', count: 0 },
+      { label: '1,000+', count: 0 },
+    ];
+    const topCandidates = [];
+    const locAcc = new Map();
+    const creditLoc = (key, qty, currency, lineValue) => {
+      let entry = locAcc.get(key);
+      if (!entry) {
+        entry = { itemCount: 0, unitCount: 0, totals: {} };
+        locAcc.set(key, entry);
+      }
+      entry.itemCount++;
+      entry.unitCount += qty;
+      if (lineValue != null) entry.totals[currency] = (entry.totals[currency] || 0) + lineValue;
+    };
+
+    for (const item of active) {
+      const qty = Math.max(0, Number(item.quantity ?? 1));
+      const mult = Math.max(1, qty);
+      totalUnits += qty;
+      const price = item.purchasePriceCents;
+      const currency = (item.currency || state.defaultCurrency || 'USD').toUpperCase();
+      const lineValue = price != null ? price * mult : null;
+
+      if (price != null) {
+        pricedCount++;
+        const cur = currencyMap.get(currency) || { currency, total: 0, items: 0, units: 0 };
+        cur.total += lineValue;
+        cur.items++;
+        cur.units += qty;
+        currencyMap.set(currency, cur);
+        if (price < 10000) tiers[1].count++;
+        else if (price < 50000) tiers[2].count++;
+        else if (price < 100000) tiers[3].count++;
+        else tiers[4].count++;
+        topCandidates.push({
+          item,
+          lineValue,
+          currency,
+          locationPath: item.locationId && locById.has(item.locationId) ? pathOf(item.locationId) : '',
+        });
+      } else {
+        unpricedCount++;
+        tiers[0].count++;
+      }
+
+      if (!item.locationId || !locById.has(item.locationId)) {
+        creditLoc(null, qty, currency, lineValue);
+      } else {
+        const seen = new Set();
+        for (let at = item.locationId; at && !seen.has(at);) {
+          seen.add(at);
+          const loc = locById.get(at);
+          if (!loc) break;
+          creditLoc(loc.id, qty, currency, lineValue);
+          at = loc.parentId;
+        }
+      }
+    }
+
+    // 1. Asset Overview
+    const kpiCard = h('section', { className: 'card-surface section-card' },
+      h('h2', {}, 'Asset Overview'),
+      h('dl', { className: 'stat-grid' },
+        h('div', { className: 'stat-tile' }, h('dt', {}, 'Items'), h('dd', { className: 'tabular' }, String(active.length))),
+        h('div', { className: 'stat-tile' }, h('dt', {}, 'Units'), h('dd', { className: 'tabular' }, String(totalUnits))),
+        h('div', { className: 'stat-tile' }, h('dt', {}, 'Priced'), h('dd', { className: 'tabular' }, String(pricedCount))),
+        h('div', { className: 'stat-tile' }, h('dt', {}, 'Unpriced'), h('dd', { className: 'tabular' }, String(unpricedCount))),
+        h('div', { className: 'stat-tile' }, h('dt', {}, 'Locations'), h('dd', { className: 'tabular' }, String(state.locations.length))),
+        h('div', { className: 'stat-tile' }, h('dt', {}, 'Archived'), h('dd', { className: 'tabular' }, String(archivedCount))),
+      ),
+    );
+    root.appendChild(kpiCard);
+
+    // 2. Valuation by Currency
+    const currencies = [...currencyMap.values()].sort((a, b) => {
+      if (a.currency === state.defaultCurrency) return -1;
+      if (b.currency === state.defaultCurrency) return 1;
+      return b.total - a.total;
+    });
+    const valList = currencies.length
+      ? h('ul', { className: 'home-list' }, ...currencies.map((c) => h('li', { className: 'home-row' },
+        h('span', {}, c.currency === state.defaultCurrency ? `${c.currency} (Default)` : c.currency,
+          h('small', { className: 'meta-text' }, ` · ${c.items} items · ${c.units} units`)),
+        h('strong', { className: 'tabular' }, formatMoney(c.total, c.currency)),
+      )))
+      : h('p', { className: 'meta-text' }, `No priced items yet (default currency: ${state.defaultCurrency}).`);
+    root.appendChild(h('section', { className: 'card-surface section-card' }, h('h2', {}, 'Valuation by Currency'), valList));
+
+    // 3. Pricing Structure & Top Assets
+    const tierEls = tiers.map((t) => {
+      const pct = active.length ? Math.round((t.count / active.length) * 100) : 0;
+      return h('div', { className: 'tier-row' },
+        h('div', { className: 'home-row' }, h('span', {}, t.label), h('span', { className: 'meta-text tabular' }, `${t.count} items`)),
+        h('progress', { value: pct, max: 100, className: 'tier-bar' }),
+      );
+    });
+    const topItems = topCandidates.sort((a, b) => b.lineValue - a.lineValue).slice(0, 8);
+    const topList = topItems.length
+      ? [
+        h('h3', { style: 'margin-top: 14px; font-size: 0.95rem;' }, 'Highest Value Assets'),
+        h('ul', { className: 'home-list' }, ...topItems.map(({ item, lineValue, currency, locationPath }) => {
+          const btn = h('button', { type: 'button', className: 'link-btn' }, item.name);
+          btn.addEventListener('click', () => openItemModal(item));
+          return h('li', { className: 'home-row' },
+            h('span', {}, btn, locationPath ? h('small', { className: 'meta-text' }, ' · ' + locationPath) : null),
+            h('strong', { className: 'tabular' }, formatMoney(lineValue, currency)),
+          );
+        })),
+      ]
+      : [];
+    root.appendChild(h('section', { className: 'card-surface section-card' }, h('h2', {}, 'Pricing Structure'), ...tierEls, ...topList));
+
+    // 4. Locations Breakdown
+    const locRows = [];
+    for (const loc of state.locations) {
+      const acc = locAcc.get(loc.id);
+      if (!acc) continue;
+      locRows.push({ id: loc.id, path: pathOf(loc.id), ...acc });
+    }
+    if (locAcc.has(null)) locRows.push({ id: null, path: 'Unassigned', ...locAcc.get(null) });
+    locRows.sort((a, b) => {
+      if ((a.id == null) !== (b.id == null)) return a.id == null ? 1 : -1;
+      const sumA = Object.values(a.totals).reduce((s, n) => s + n, 0);
+      const sumB = Object.values(b.totals).reduce((s, n) => s + n, 0);
+      return sumB - sumA || b.itemCount - a.itemCount || a.path.localeCompare(b.path);
+    });
+    const locList = locRows.length
+      ? h('ul', { className: 'home-list' }, ...locRows.map((row) => {
+        const vals = Object.entries(row.totals).map(([c, v]) => formatMoney(v, c)).join(' · ');
+        const titleEl = row.id
+          ? (() => {
+            const btn = h('button', { type: 'button', className: 'link-btn' }, row.path);
+            btn.addEventListener('click', () => {
+              state.filters.locationId = row.id;
+              switchView('items');
+            });
+            return btn;
+          })()
+          : h('span', {}, row.path);
+        return h('li', { className: 'home-row' },
+          h('span', {}, titleEl, h('small', { className: 'meta-text' }, ` · ${row.itemCount} items · ${row.unitCount} units`)),
+          vals ? h('strong', { className: 'tabular' }, vals) : h('span', { className: 'meta-text' }, '—'),
+        );
+      }))
+      : h('p', { className: 'meta-text' }, 'No locations assigned yet.');
+    root.appendChild(h('section', { className: 'card-surface section-card' }, h('h2', {}, 'Locations Breakdown'), locList));
+  }
+
   async function bootstrap() {
     try {
       await api.getStats({ skipAuthRedirect: true });
       showAppShell();
       await loadReferenceData();
-      await refreshItems();
+      if (state.activeView === 'home') await refreshHomeReport();
+      else await refreshItems();
     } catch (err) {
       if (err && err.status === 401) {
         showPairScreen('');
@@ -481,9 +770,15 @@
   }
 
   async function loadReferenceData() {
-    const [locRes, lblRes] = await Promise.all([api.listLocations(), api.listLabels()]);
+    const [locRes, lblRes, currRes] = await Promise.all([
+      api.listLocations(),
+      api.listLabels(),
+      api.getCurrencySettings().catch(() => ({ defaultCurrency: 'USD' })),
+    ]);
     state.locations = locRes?.locations || [];
     state.labels = lblRes?.labels || [];
+    state.defaultCurrency = (currRes?.defaultCurrency || 'USD').toUpperCase();
+    populateCurrencySelect($('settings-default-currency'), state.defaultCurrency);
     renderLocationSidebar();
     renderLabelFilterBar();
     renderBulkSelects();
@@ -949,7 +1244,7 @@
     $('item-price').value = (item && item.purchasePriceCents !== null && item.purchasePriceCents !== undefined)
       ? (item.purchasePriceCents / 100).toFixed(2)
       : '';
-    $('item-currency').value = item?.currency || 'USD';
+    populateCurrencySelect($('item-currency'), item?.currency || state.defaultCurrency || 'USD');
     $('item-purchase-from').value = item?.purchaseFrom || '';
     $('item-purchase-date').value = item?.purchaseDate ? item.purchaseDate.slice(0, 10) : '';
     $('item-warranty-date').value = item?.warrantyExpiresAt ? item.warrantyExpiresAt.slice(0, 10) : '';
@@ -2512,6 +2807,19 @@
     $('backup-restore-form').addEventListener('submit', restoreBackup);
     $('sync-now-btn').addEventListener('click', syncNow);
     $('backup-export-frame').addEventListener('load', showExportError);
+
+    // Home & currency settings
+    $('home-add-item-btn')?.addEventListener('click', () => openItemModal(null));
+    $('home-browse-items-btn')?.addEventListener('click', () => switchView('items'));
+    $('settings-default-currency')?.addEventListener('change', async (e) => {
+      try {
+        const res = await api.setCurrencySettings(e.target.value);
+        state.defaultCurrency = res?.defaultCurrency || e.target.value;
+        toast('Default currency updated to ' + state.defaultCurrency);
+      } catch (err) {
+        showAlert($('sessions-error'), err?.message || 'Could not update default currency');
+      }
+    });
 
     // Storage & sessions
     $('sessions-refresh-btn').addEventListener('click', refreshSessionsAndStats);

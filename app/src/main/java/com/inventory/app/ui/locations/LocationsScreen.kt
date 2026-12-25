@@ -479,44 +479,17 @@ private fun LocationEditorDialog(
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                ExposedDropdownMenuBox(
-                    expanded = parentExpanded,
-                    onExpandedChange = { parentExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = selectedParentName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Parent location") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = parentExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = parentExpanded,
-                        onDismissRequest = { parentExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("None (top level)") },
-                            onClick = {
-                                parentId = null
-                                parentExpanded = false
-                                onClearError()
-                            },
-                        )
-                        availableParents.forEach { candidate ->
-                            DropdownMenuItem(
-                                text = { Text(candidate.name) },
-                                onClick = {
-                                    parentId = candidate.id
-                                    parentExpanded = false
-                                    onClearError()
-                                },
-                            )
-                        }
-                    }
-                }
+                com.inventory.app.ui.common.LocationCombobox(
+                    locations = availableParents,
+                    selectedLocationId = parentId,
+                    onSelectLocation = {
+                        parentId = it
+                        onClearError()
+                    },
+                    label = "Parent location",
+                    noneLabel = "None (top level)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {

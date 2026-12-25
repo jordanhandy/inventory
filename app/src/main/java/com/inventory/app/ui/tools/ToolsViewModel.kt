@@ -3,11 +3,13 @@ package com.inventory.app.ui.tools
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.inventory.app.importer.HomeboxCsvExporter
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.model.ConflictMode
 import com.inventory.app.model.ImportPreview
 import com.inventory.app.model.ImportReport
 import com.inventory.app.model.InventoryRepository
+import com.inventory.app.model.ItemQuery
 import com.inventory.app.model.Label
 import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.StorageStats
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 
@@ -356,6 +359,27 @@ class ToolsViewModel(
     fun setImportError(sourceLabel: String?, message: String) {
         _uiState.update {
             it.copy(importState = ImportWizardState.Error(sourceLabel = sourceLabel, message = message))
+        }
+    }
+
+    suspend fun exportHomeboxCsv(outputStream: OutputStream): Result<Int> = withContext(ioDispatcher) {
+        try {
+            val allItems = mutableListOf<com.inventory.app.model.ItemDetail>()
+            var offset = 0
+            val pageSize = 500
+            while (true) {
+                val page = repository.listItems(ItemQuery(archived = null, limit = pageSize, offset = offset))
+                allItems.addAll(page)
+                if (page.size < pageSize) break
+                offset += page.size
+            }
+            val locations = repository.listLocations()
+            HomeboxCsvExporter().export(allItems, locations, outputStream)
+            Result.success(allItems.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

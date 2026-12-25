@@ -71,7 +71,9 @@ $('theme').addEventListener('change', () => {
 const when = (time) => new Date(time).toLocaleString();
 
 async function open() {
-  const [status, locations, labels] = await Promise.all([api('/api/status'), api('/api/locations'), api('/api/labels')]);
+  const [status, locations, labels, report] = await Promise.all([
+    api('/api/status'), api('/api/locations'), api('/api/labels'), api('/api/report'),
+  ]);
   $('banner').textContent = status.lastSyncedAt
     ? `Fallback Mirror — Last synced from Android: ${when(status.lastSyncedAt)}`
     : 'Fallback Mirror — Not synced yet. Set up Web Sync in the Android app.';
@@ -79,8 +81,54 @@ async function open() {
   $('app').hidden = false;
   showLocations(locations);
   showLabels(labels);
+  showReport(report);
   await search();
   await showItem();
+}
+
+function formatMoney(cents, currency) {
+  const code = (currency || 'USD').toUpperCase();
+  const amount = cents / 100;
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${code}`;
+  }
+}
+
+function showReport(report) {
+  const body = $('report-body');
+  if (!body || !report) return;
+  const overview = make('section', { className: 'report-card' },
+    make('h3', { textContent: 'Asset Overview' }),
+    make('p', { textContent: `${report.totalItems} items · ${report.totalUnits} units · ${report.totalLocations} locations` }),
+    make('p', { className: 'muted', textContent: `${report.pricedItems} priced · ${report.unpricedItems} unpriced · ${report.archivedItems} archived` }),
+  );
+  const valuation = make('section', { className: 'report-card' },
+    make('h3', { textContent: 'Valuation by Currency' }),
+    ...(report.currencyTotals.length
+      ? report.currencyTotals.map((row) => make('p', { textContent: `${row.currency}: ${formatMoney(row.totalValueCents, row.currency)} (${row.itemCount} items)` }))
+      : [make('p', { className: 'muted', textContent: 'No priced items yet' })]),
+  );
+  const topList = make('section', { className: 'report-card' },
+    make('h3', { textContent: 'Highest Value Assets' }),
+    ...(report.topValuedItems.length
+      ? report.topValuedItems.slice(0, 5).map((item) => make('p', {},
+        make('a', { href: `#item/${encodeURIComponent(item.itemId)}`, textContent: item.name }),
+        make('span', { className: 'muted', textContent: ` — ${formatMoney(item.lineValueCents, item.currency)}` }),
+      ))
+      : [make('p', { className: 'muted', textContent: 'No priced items yet' })]),
+  );
+  const locCard = make('section', { className: 'report-card' },
+    make('h3', { textContent: 'Locations' }),
+    ...(report.locationSummaries.length
+      ? report.locationSummaries.slice(0, 5).map((row) => {
+        const vals = Object.entries(row.totalsByCurrency).map(([c, v]) => formatMoney(v, c)).join(' · ');
+        return make('p', { textContent: `${row.displayPath}: ${row.itemCount} items${vals ? ` (${vals})` : ''}` });
+      })
+      : [make('p', { className: 'muted', textContent: 'No locations assigned' })]),
+  );
+  body.replaceChildren(overview, valuation, topList, locCard);
 }
 
 function choice(name, id, text, count) {
@@ -154,8 +202,7 @@ async function search(more = false) {
 
 function price(item) {
   if (item.purchasePriceCents == null) return null;
-  const amount = (item.purchasePriceCents / 100).toFixed(2);
-  return `${amount} ${item.currency ?? ''}`.trim();
+  return formatMoney(item.purchasePriceCents, item.currency || 'USD');
 }
 
 function media(file) {

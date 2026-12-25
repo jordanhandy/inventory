@@ -65,6 +65,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.inventory.app.ui.common.CurrencyDropdown
+import com.inventory.app.ui.common.LocationCombobox
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -91,13 +93,22 @@ fun ItemEditorScreen(
     var isLoading by rememberSaveable(itemId) { mutableStateOf(itemId != null) }
     var loadFailed by remember(itemId) { mutableStateOf(false) }
     var draft by rememberSaveable(itemId) {
-        mutableStateOf(if (isNew) ItemDraft(id = newId(), locationId = listState.selectedLocationId) else ItemDraft())
+        mutableStateOf(
+            if (isNew) {
+                ItemDraft(
+                    id = newId(),
+                    locationId = listState.selectedLocationId,
+                    currency = listState.defaultCurrency,
+                )
+            } else {
+                ItemDraft()
+            },
+        )
     }
     var files by rememberSaveable(itemId) { mutableStateOf(emptyList<PendingFile>()) }
     var showMore by rememberSaveable(itemId) { mutableStateOf(!isNew) }
     var errors by remember(itemId) { mutableStateOf(ItemValidationErrors()) }
     var isSaving by remember { mutableStateOf(false) }
-    var locationExpanded by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     var showNewLabelDialog by remember { mutableStateOf(false) }
 
@@ -244,44 +255,14 @@ fun ItemEditorScreen(
                     )
                 }
                 val locationField: @Composable () -> Unit = {
-                    ExposedDropdownMenuBox(
-                        expanded = locationExpanded,
-                        onExpandedChange = { locationExpanded = it },
-                    ) {
-                        OutlinedTextField(
-                            value = selectedLocationName,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Location") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = locationExpanded)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = locationExpanded,
-                            onDismissRequest = { locationExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("None") },
-                                onClick = {
-                                    draft = draft.copy(locationId = null)
-                                    locationExpanded = false
-                                },
-                            )
-                            listState.locations.forEach { loc ->
-                                DropdownMenuItem(
-                                    text = { Text(loc.name) },
-                                    onClick = {
-                                        draft = draft.copy(locationId = loc.id)
-                                        locationExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    LocationCombobox(
+                        locations = listState.locations,
+                        selectedLocationId = draft.locationId,
+                        onSelectLocation = { draft = draft.copy(locationId = it) },
+                        label = "Location",
+                        noneLabel = "None",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 val labelsField: @Composable () -> Unit = {
                     Text("Labels", style = MaterialTheme.typography.labelLarge)
@@ -442,19 +423,18 @@ fun ItemEditorScreen(
                                     supportingText = errors.priceError?.let { msg -> { Text(msg) } },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(0.65f),
+                                    modifier = Modifier.weight(0.55f),
                                 )
-                                OutlinedTextField(
-                                    value = draft.currency,
-                                    onValueChange = {
+                                CurrencyDropdown(
+                                    selectedCode = draft.currency,
+                                    onSelectCurrency = {
                                         draft = draft.copy(currency = it)
                                         errors = errors.copy(currencyError = null)
                                     },
-                                    label = { Text("Currency") },
+                                    compact = true,
                                     isError = errors.currencyError != null,
-                                    supportingText = errors.currencyError?.let { msg -> { Text(msg) } },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(0.35f),
+                                    errorText = errors.currencyError,
+                                    modifier = Modifier.weight(0.45f),
                                 )
                             }
                             OutlinedTextField(

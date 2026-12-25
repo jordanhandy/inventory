@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import com.inventory.app.R
 import com.inventory.app.ai.AiQueryEngine
+import com.inventory.app.data.CurrencySettingsStore
 import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.MediaBlobStore
@@ -61,6 +62,7 @@ data class LanServerDependencies(
     val backups: LanBackups? = null,
     val ai: AiQueryEngine? = null,
     val sync: LanSync? = null,
+    val currencySettings: CurrencySettingsStore? = null,
 )
 
 data class LanAddress(
@@ -236,6 +238,7 @@ class LanServerService : Service() {
                 backups = deps.backups,
                 ai = deps.ai,
                 sync = deps.sync,
+                currencySettings = deps.currencySettings,
             )
         }.start(wait = false)
 

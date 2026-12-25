@@ -122,7 +122,13 @@
       </div>
 
       <nav id="primary-nav" class="primary-nav" aria-label="Primary">
-        <button type="button" class="nav-tab is-active" data-view="items" aria-current="page">
+        <button type="button" class="nav-tab is-active" data-view="home" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/>
+          </svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="items">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
             <path d="M4 7.5 12 12l8-4.5"/>
@@ -190,7 +196,22 @@
 
     <main id="main-content" class="main-content">
       <!-- ==================== VIEW: ITEMS ==================== -->
-      <section id="view-items" class="view-panel" aria-labelledby="items-heading">
+      <!-- ==================== VIEW: HOME & REPORTING ==================== -->
+      <section id="view-home" class="view-panel" aria-labelledby="home-heading">
+        <div class="page-header">
+          <div class="workspace-title-group">
+            <h1 id="home-heading" tabindex="-1">Home &amp; Reporting</h1>
+          </div>
+          <div class="workspace-actions">
+            <button id="home-add-item-btn" type="button" class="btn btn-primary btn-sm">Add item</button>
+            <button id="home-browse-items-btn" type="button" class="btn btn-secondary btn-sm">Browse items</button>
+          </div>
+        </div>
+        <div id="home-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div id="home-report-root" class="home-grid"></div>
+      </section>
+
+      <section id="view-items" class="view-panel" aria-labelledby="items-heading" hidden>
         <div class="items-layout">
           <aside id="location-sidebar" class="sidebar" aria-label="Filter by location">
             <div class="sidebar-header">
@@ -400,9 +421,12 @@
       <section id="view-import" class="view-panel" aria-labelledby="import-heading" hidden>
         <div class="page-header">
           <div class="workspace-title-group">
-            <h1 id="import-heading" tabindex="-1">Homebox Import</h1>
+            <h1 id="import-heading" tabindex="-1">Homebox Import &amp; Export</h1>
           </div>
-          <button id="import-reset-btn" type="button" class="btn btn-secondary btn-sm" hidden>Start over</button>
+          <div class="workspace-actions">
+            <a id="export-homebox-btn" href="/api/v1/export/homebox.csv" download="catalogic-homebox-export.csv" class="btn btn-secondary btn-sm">Export for Homebox (CSV)</a>
+            <button id="import-reset-btn" type="button" class="btn btn-secondary btn-sm" hidden>Start over</button>
+          </div>
         </div>
 
         <div id="import-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
@@ -598,6 +622,17 @@
         <div id="sessions-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
 
         <div class="card-surface section-card">
+          <h2>Default currency</h2>
+          <p class="meta-text">Used automatically when creating new items and as the primary currency in reports.</p>
+          <div class="form-grid" style="max-width: 340px; margin-top: 8px;">
+            <div class="field">
+              <label for="settings-default-currency">Currency</label>
+              <select id="settings-default-currency"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-surface section-card">
           <h2>Storage usage</h2>
           <dl class="stat-grid">
             <div class="stat-tile"><dt>Items</dt><dd id="stat-items" class="tabular">0</dd></div>
@@ -758,7 +793,7 @@
               </div>
               <div class="field">
                 <label for="item-currency">Currency</label>
-                <input id="item-currency" name="currency" type="text" maxlength="8" value="USD" class="mono">
+                <select id="item-currency" name="currency"></select>
               </div>
               <div class="field span-2">
                 <label for="item-purchase-from">Purchased from</label>

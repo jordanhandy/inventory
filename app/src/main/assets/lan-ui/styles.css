@@ -1899,3 +1899,46 @@ dialog::backdrop {
     outline: 2px solid Highlight;
   }
 }
+
+/* Home & Reporting + Searchable Location Combobox */
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+.home-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.tier-row {
+  margin-bottom: 8px;
+}
+.tier-bar {
+  width: 100%;
+  height: 6px;
+  margin-top: 4px;
+}
+.loc-combo-search {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  text-align: left;
+}
