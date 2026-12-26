@@ -1210,12 +1210,14 @@
       const rowClass = [selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
       const tr = h('tr', { className: rowClass },
         h('td', { className: 'col-check' },
-          h('input', {
-            type: 'checkbox',
-            checked: selected,
-            'aria-label': 'Select ' + item.name,
-            onChange: (e) => toggleSelectItem(item.id, e.target.checked),
-          }),
+          h('label', { className: 'check-hit' },
+            h('input', {
+              type: 'checkbox',
+              checked: selected,
+              'aria-label': 'Select ' + item.name,
+              onChange: (e) => toggleSelectItem(item.id, e.target.checked),
+            }),
+          ),
         ),
         h('td', { className: 'col-thumb' }, buildThumbNode(item, 'item-thumb')),
         h('th', { scope: 'row' },
