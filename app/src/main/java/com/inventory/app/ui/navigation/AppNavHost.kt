@@ -2,21 +2,34 @@ package com.inventory.app.ui.navigation
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -30,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -71,11 +85,16 @@ import com.inventory.app.ui.tools.ToolsViewModel
 import com.inventory.app.ui.tools.WebSyncScreen
 import com.inventory.app.ui.tools.WebSyncViewModel
 
-enum class AppTab(val route: String, val label: String) {
-    HOME("home", "Home"),
-    ITEMS("items", "Items"),
-    LOCATIONS("locations", "Locations"),
-    ASK("ask", "Ask"),
+enum class AppTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+) {
+    HOME("home", "Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    ITEMS("items", "Items", Icons.Outlined.Inventory2, Icons.Rounded.Inventory2),
+    LOCATIONS("locations", "Locations", Icons.Outlined.Folder, Icons.Rounded.Folder),
+    ASK("ask", "Ask", Icons.Outlined.AutoAwesome, Icons.Rounded.AutoAwesome),
 }
 
 object Routes {
@@ -331,7 +350,8 @@ fun AppNavHost(
 
 @Composable
 private fun TabBar(current: AppTab, onOpen: (AppTab) -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(color = scheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding()) {
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().selectableGroup()) {
@@ -340,20 +360,35 @@ private fun TabBar(current: AppTab, onOpen: (AppTab) -> Unit) {
                     Column(
                         Modifier
                             .weight(1f)
-                            .heightIn(min = 71.dp)
-                            .selectable(selected, role = Role.Tab) { onOpen(tab) },
+                            .heightIn(min = 72.dp)
+                            .selectable(selected, role = Role.Tab) { onOpen(tab) }
+                            .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Box(
                             Modifier
-                                .padding(top = 14.dp, bottom = 8.dp)
-                                .size(28.dp, 4.dp)
-                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(2.dp)),
-                        )
+                                .size(width = 56.dp, height = 32.dp)
+                                .background(
+                                    if (selected) scheme.primaryContainer else Color.Transparent,
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                contentDescription = null,
+                                tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
                         FitText(
                             tab.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
                         )
                     }
                 }

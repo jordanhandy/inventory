@@ -19,7 +19,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,16 +76,16 @@ internal fun FilePicker(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val button = Modifier.weight(1f)
-            PickButton("Photo", enabled, button) {
+            PickButton("Photo", Icons.Outlined.PhotoCamera, enabled, button) {
                 camera.launch(MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_PHOTO))
             }
-            PickButton("Video", enabled, button) {
+            PickButton("Video", Icons.Outlined.Videocam, enabled, button) {
                 camera.launch(MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_VIDEO))
             }
-            PickButton("Gallery", enabled, button) {
+            PickButton("Gallery", Icons.Outlined.PhotoLibrary, enabled, button) {
                 gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
-            PickButton("Files", enabled, button) { documents.launch(arrayOf("*/*")) }
+            PickButton("Files", Icons.Outlined.AttachFile, enabled, button) { documents.launch(arrayOf("*/*")) }
         }
         if (files.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -118,7 +123,7 @@ internal fun FilePicker(
 }
 
 @Composable
-private fun PickButton(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun PickButton(label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val outline = MaterialTheme.colorScheme.primary
     Surface(
         onClick = onClick,
@@ -141,7 +146,12 @@ private fun PickButton(label: String, enabled: Boolean, modifier: Modifier, onCl
                 )
             },
     ) {
-        Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.padding(horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             FitText(label, style = MaterialTheme.typography.titleSmall)
         }
     }

@@ -159,7 +159,13 @@ class LanWebUiAssetTest {
             assertTrue("Missing optional item fields", lower.contains("""<details id="item-more""""))
             assertTrue("Missing save and add another", lower.contains("item-save-another-btn"))
             assertTrue("Missing search on Home", html.contains("""<form id="home-search-form""""))
-            assertTrue("Import and export share one entry", Regex("""data-view="import"[^>]*>Import/Export<""").containsMatchIn(html))
+            assertTrue("Import and export share one entry", Regex("""data-view="import"[^>]*>\s*(?:<svg[^>]*>.*?</svg>\s*)?<span>Import/Export</span>\s*<""", RegexOption.DOT_MATCHES_ALL).containsMatchIn(html))
+            val navSection = Regex("""<nav id="primary-nav"[^>]*>(.*?)</nav>""", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1).orEmpty()
+            val navButtons = Regex("""<button[^>]*class="nav-tab[^"]*"[^>]*>(.*?)</button>""", RegexOption.DOT_MATCHES_ALL).findAll(navSection).toList()
+            assertEquals("Expected 8 primary nav tabs", 8, navButtons.size)
+            for (btn in navButtons) {
+                assertTrue("Primary nav tab missing icon: ${btn.value}", btn.groupValues[1].contains("""<svg class="icon"""") && btn.groupValues[1].contains("""aria-hidden="true""""))
+            }
             assertTrue("Missing item preview panel", html.contains("""id="item-panel""""))
             assertFalse("Location sidebar must be replaced by a menu", html.contains("""id="location-sidebar""""))
             assertTrue("Missing theme choice", lower.contains("""<select id="theme-select""""))

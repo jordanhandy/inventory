@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -316,6 +317,12 @@ private fun LocationRow(
             } else {
                 Spacer(Modifier.width(48.dp))
             }
+            Icon(
+                imageVector = if (open && hasChildren) Icons.Rounded.FolderOpen else Icons.Outlined.Folder,
+                contentDescription = null,
+                tint = if (open && hasChildren) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 10.dp).size(18.dp),
+            )
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(row.location.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (row.location.description.isNotBlank()) MutedText(row.location.description, maxLines = 1)
