@@ -28,22 +28,30 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.inventory.app.ui.theme.MonoTag
 import androidx.compose.material3.Button as MaterialButton
@@ -141,17 +149,39 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 
 /** Blue in light mode, dark blue in dark mode. Asks the theme, not the system, because the camera is always dark. */
 @Composable
-fun BluePanel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun BluePanel(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
+    padding: Dp = 14.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val color = if (dark) scheme.primaryContainer else scheme.primary
     val onColor = if (dark) scheme.onPrimaryContainer else scheme.onPrimary
-    val body = @Composable { Column(Modifier.padding(14.dp), content = content) }
+    val body = @Composable { Column(Modifier.padding(padding), content = content) }
     if (onClick == null) {
-        Surface(modifier.fillMaxWidth(), MaterialTheme.shapes.medium, color, onColor, content = body)
+        Surface(modifier.fillMaxWidth(), shape, color, onColor, content = body)
     } else {
-        Surface(onClick, modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = color, contentColor = onColor, content = body)
+        Surface(onClick, modifier.fillMaxWidth(), shape = shape, color = color, contentColor = onColor, content = body)
     }
+}
+
+/** One line that gets smaller until it fits, for amounts and names that must not be cut. */
+@Composable
+fun FitText(text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, color: Color = Color.Unspecified) {
+    var size by remember(text, style.fontSize) { mutableStateOf(style.fontSize) }
+    Text(
+        text,
+        modifier,
+        color = color,
+        fontSize = size,
+        softWrap = false,
+        maxLines = 1,
+        onTextLayout = { if (it.hasVisualOverflow && size.value > 8f) size *= 0.9f },
+        style = style,
+    )
 }
 
 @Composable

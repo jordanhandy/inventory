@@ -25,6 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +50,7 @@ import com.inventory.app.ui.about.LicenseTextScreen
 import com.inventory.app.ui.about.Terms
 import com.inventory.app.ui.ask.AskScreen
 import com.inventory.app.ui.ask.AskViewModel
+import com.inventory.app.ui.common.FitText
 import com.inventory.app.ui.home.HomeScreen
 import com.inventory.app.ui.home.HomeViewModel
 import com.inventory.app.ui.items.ItemDetailScreen
@@ -150,6 +154,8 @@ fun AppNavHost(
         else -> AppTab.entries.find { it.route == route }
     }
 
+    var focusSearch by rememberSaveable { mutableStateOf(false) }
+
     fun openTab(tab: AppTab) {
         // Otherwise the item page would be saved with its tab and come back in place of the tab.
         navController.popBackStack(Routes.ITEM_DETAIL, inclusive = true)
@@ -182,9 +188,14 @@ fun AppNavHost(
                 HomeScreen(
                     viewModel = homeViewModel,
                     onAddItemClick = { navController.navigate(Routes.ITEM_NEW) },
-                    onBrowseItemsClick = { openTab(AppTab.ITEMS) },
+                    onSearchClick = {
+                        itemsViewModel.clearFilters()
+                        focusSearch = true
+                        openTab(AppTab.ITEMS)
+                    },
                     onItemClick = { id -> navController.navigate(Routes.itemDetail(id)) },
                     onLocationClick = ::openLocation,
+                    onAllLocationsClick = { openTab(AppTab.LOCATIONS) },
                     onImportClick = { navController.navigate(Routes.IMPORT_WIZARD) },
                     onOpenTools = { navController.navigate(Routes.TOOLS) },
                 )
@@ -194,6 +205,8 @@ fun AppNavHost(
                     viewModel = itemsViewModel,
                     onItemClick = { id -> navController.navigate(Routes.itemDetail(id)) },
                     onAddItemClick = { navController.navigate(Routes.ITEM_NEW) },
+                    focusSearch = focusSearch,
+                    onSearchFocused = { focusSearch = false },
                 )
             }
             composable(AppTab.LOCATIONS.route) {
@@ -338,12 +351,10 @@ private fun TabBar(current: AppTab, onOpen: (AppTab) -> Unit) {
                                 .size(28.dp, 4.dp)
                                 .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(2.dp)),
                         )
-                        Text(
+                        FitText(
                             tab.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
                         )
                     }
                 }
