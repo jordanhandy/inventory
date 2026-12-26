@@ -160,6 +160,8 @@ class LanWebUiAssetTest {
             assertTrue("Missing save and add another", lower.contains("item-save-another-btn"))
             assertTrue("Missing search on Home", html.contains("""<form id="home-search-form""""))
             assertTrue("Import and export share one entry", Regex("""data-view="import"[^>]*>Import/Export<""").containsMatchIn(html))
+            assertTrue("Missing item preview panel", html.contains("""id="item-panel""""))
+            assertFalse("Location sidebar must be replaced by a menu", html.contains("""id="location-sidebar""""))
             assertTrue("Missing theme choice", lower.contains("""<select id="theme-select""""))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing SVG favicon link", html.contains("/favicon.svg"))

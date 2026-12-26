@@ -84,7 +84,7 @@
     defaultCurrency: 'USD',
     viewMode: readStorage(localStorage, VIEW_MODE_KEY) === 'grid' ? 'grid' : 'table',
     searchFields: savedSearchFields(),
-    sidebarCollapsed: false,
+    previewItemId: null,
     expandedLocIds: new Set(),
     expandedManagerLocIds: new Set(),
 
@@ -890,8 +890,43 @@
       || null;
   }
 
+  function formatIsoDate(value) {
+    if (!value) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+    if (!m) return String(value);
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+      return String(value);
+    }
+    try {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(dt);
+    } catch (_) {
+      return String(value);
+    }
+  }
+
+  function locationFullPath(locationId) {
+    if (!locationId) return '';
+    const byId = new Map(state.locations.map((l) => [l.id, l]));
+    const parts = [];
+    const seen = new Set();
+    let cur = byId.get(locationId);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.push(cur.name);
+      cur = cur.parentId ? byId.get(cur.parentId) : null;
+    }
+    return parts.reverse().join(' › ');
+  }
+
   function renderLocationSidebar() {
     const container = $('location-filter-tree');
+    const menu = $('location-filter-menu');
+    const summary = $('location-filter-summary');
+    const activeLoc = state.locations.find((l) => l.id === state.filters.locationId);
+    summary.textContent = (activeLoc ? activeLoc.name : 'All locations') + ' ▾';
+    menu.classList.toggle('is-active', Boolean(activeLoc));
     clear(container);
 
     const allBtn = h('button', {
@@ -899,12 +934,13 @@
       className: 'tree-filter-btn' + (state.filters.locationId === '' ? ' is-active' : ''),
       onClick: () => {
         state.filters.locationId = '';
+        menu.open = false;
         renderLocationSidebar();
         refreshItems();
       },
     },
       icon('box'),
-      h('span', { className: 'tree-filter-name' }, 'All items'),
+      h('span', { className: 'tree-filter-name' }, 'All locations'),
     );
     container.appendChild(allBtn);
 
@@ -941,6 +977,7 @@
         className: 'tree-filter-btn' + (state.filters.locationId === loc.id ? ' is-active' : ''),
         onClick: () => {
           state.filters.locationId = loc.id;
+          menu.open = false;
           renderLocationSidebar();
           refreshItems();
         },
@@ -961,12 +998,17 @@
 
   function renderLabelFilterBar() {
     const bar = $('label-filter-bar');
+    const menu = $('label-filter-menu');
+    const summary = $('label-filter-summary');
+    const activeLabel = state.labels.find((l) => l.id === state.filters.labelId);
+    summary.textContent = (activeLabel ? activeLabel.name : 'Labels') + ' ▾';
+    menu.classList.toggle('is-active', Boolean(activeLabel));
     clear(bar);
     if (state.labels.length === 0) {
-      bar.hidden = true;
+      menu.hidden = true;
       return;
     }
-    bar.hidden = false;
+    menu.hidden = false;
     for (const label of state.labels) {
       const active = state.filters.labelId === label.id;
       bar.appendChild(h('button', {
@@ -975,6 +1017,7 @@
         'aria-pressed': active ? 'true' : 'false',
         onClick: () => {
           state.filters.labelId = active ? '' : label.id;
+          menu.open = false;
           renderLabelFilterBar();
           refreshItems();
         },
@@ -1043,6 +1086,80 @@
     return img;
   }
 
+  function openItemFromList(itemId) {
+    if (window.matchMedia('(max-width: 899px)').matches) {
+      openItemDrawer(itemId);
+      return;
+    }
+    state.previewItemId = itemId;
+    renderItems();
+  }
+
+  function renderItemPanel() {
+    const panel = $('item-panel');
+    const item = state.previewItemId
+      ? state.items.find((i) => i.id === state.previewItemId) || null
+      : null;
+    if (!item) {
+      state.previewItemId = null;
+      clear(panel);
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    clear(panel);
+
+    const locPath = locationFullPath(item.locationId) || item.location?.name || '';
+    const purchased = formatIsoDate(item.purchaseDate);
+    const warranty = formatIsoDate(item.warrantyExpiresAt);
+
+    panel.appendChild(h('div', { className: 'item-panel-header' },
+      h('h2', { className: 'item-panel-title' }, item.name),
+      h('button', {
+        type: 'button',
+        className: 'btn btn-icon btn-xs',
+        'aria-label': 'Close item details',
+        onClick: () => {
+          state.previewItemId = null;
+          renderItems();
+        },
+      }, icon('x')),
+    ));
+
+    if (primaryImageOf(item)) {
+      panel.appendChild(h('div', { className: 'item-panel-media' }, buildThumbNode(item, 'item-panel-photo')));
+    }
+
+    if (item.assetId) {
+      panel.appendChild(h('div', {}, h('span', { className: 'asset-tag' }, item.assetId)));
+    }
+
+    if (locPath) {
+      panel.appendChild(h('div', { className: 'item-panel-location' },
+        h('div', { className: 'item-panel-location-label' }, 'Location'),
+        h('div', { className: 'item-panel-location-path' }, locPath),
+      ));
+    }
+
+    const rows = [
+      ['Serial', item.serialNumber],
+      ['Purchased', purchased],
+      ['Warranty until', warranty],
+    ].filter(([, val]) => Boolean(val));
+    for (const [label, value] of rows) {
+      panel.appendChild(h('div', { className: 'item-panel-row' },
+        h('span', { className: 'item-panel-key' }, label),
+        h('span', { className: 'item-panel-val' }, value),
+      ));
+    }
+
+    panel.appendChild(h('button', {
+      type: 'button',
+      className: 'btn btn-secondary item-panel-edit',
+      onClick: () => openItemDrawer(item.id),
+    }, 'Edit item'));
+  }
+
   function renderItems() {
     const count = state.items.length;
     $('items-count-badge').textContent = state.hasMoreItems ? count + '+' : String(count);
@@ -1069,6 +1186,7 @@
         $('items-empty-title').textContent = 'No items yet';
         $('items-empty-text').textContent = 'Add your first item or import a Homebox CSV or ZIP backup.';
       }
+      renderItemPanel();
       return;
     }
 
@@ -1076,6 +1194,7 @@
     $('items-table-wrapper').hidden = !isTable;
     $('items-grid').hidden = isTable;
 
+    renderItemPanel();
     if (isTable) renderItemsTable();
     else renderItemsGrid();
   }
@@ -1085,8 +1204,11 @@
     clear(tbody);
     for (const item of state.items) {
       const selected = state.selectedItemIds.has(item.id);
+      const previewed = state.previewItemId === item.id;
       const subParts = [item.manufacturer, item.modelNumber].filter(Boolean);
-      const tr = h('tr', { className: selected ? 'is-selected' : '' },
+      const locPath = locationFullPath(item.locationId) || item.location?.name || '—';
+      const rowClass = [selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
+      const tr = h('tr', { className: rowClass },
         h('td', { className: 'col-check' },
           h('input', {
             type: 'checkbox',
@@ -1100,18 +1222,20 @@
           h('button', {
             type: 'button',
             className: 'item-name-btn',
-            onClick: () => openItemDrawer(item.id),
+            onClick: () => openItemFromList(item.id),
           }, item.name),
           item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
           subParts.length ? h('div', { className: 'item-subline' }, subParts.join(' · ')) : null,
         ),
-        h('td', { dataset: { label: 'Location' } }, item.location?.name || '—'),
+        h('td', { dataset: { label: 'Location' } }, locPath),
         h('td', { dataset: { label: 'Labels' } },
           (item.labels || []).length
             ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
             : '—',
         ),
-        h('td', { className: 'mono', dataset: { label: 'Asset ID' } }, item.assetId || '—'),
+        h('td', { dataset: { label: 'Asset ID' } },
+          item.assetId ? h('span', { className: 'asset-tag' }, item.assetId) : '—',
+        ),
         h('td', { className: 'col-num', dataset: { label: 'Qty' } }, String(item.quantity)),
         h('td', { className: 'col-num', dataset: { label: 'Price' } }, formatPrice(item.purchasePriceCents, item.currency)),
         h('td', { className: 'col-actions' },
@@ -1132,12 +1256,15 @@
     clear(grid);
     for (const item of state.items) {
       const selected = state.selectedItemIds.has(item.id);
-      const card = h('article', { className: 'item-card' + (selected ? ' is-selected' : '') },
+      const previewed = state.previewItemId === item.id;
+      const locPath = locationFullPath(item.locationId) || item.location?.name || 'No location';
+      const cardClass = ['item-card', selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
+      const card = h('article', { className: cardClass },
         h('div', {
           className: 'item-card-media',
           onClick: (e) => {
             if (e.target.closest('input, label')) return;
-            openItemDrawer(item.id);
+            openItemFromList(item.id);
           },
         },
           buildThumbNode(item, ''),
@@ -1155,11 +1282,11 @@
             h('button', {
               type: 'button',
               className: 'item-name-btn',
-              onClick: () => openItemDrawer(item.id),
+              onClick: () => openItemFromList(item.id),
             }, item.name),
             item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
           ),
-          h('div', { className: 'meta-text' }, item.location?.name || 'No location'),
+          h('div', { className: 'meta-text' }, locPath),
           (item.labels || []).length
             ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
             : null,
@@ -2618,20 +2745,29 @@
       showPairScreen('');
     });
 
-    // Sidebar collapse/expand
-    const layout = document.querySelector('.items-layout');
-    $('toggle-sidebar-btn').addEventListener('click', () => {
-      state.sidebarCollapsed = true;
-      layout.classList.add('is-sidebar-collapsed');
-      $('toggle-sidebar-btn').setAttribute('aria-expanded', 'false');
-      $('expand-sidebar-btn').hidden = false;
-    });
-    $('expand-sidebar-btn').addEventListener('click', () => {
-      state.sidebarCollapsed = false;
-      layout.classList.remove('is-sidebar-collapsed');
-      $('toggle-sidebar-btn').setAttribute('aria-expanded', 'true');
-      $('expand-sidebar-btn').hidden = true;
-    });
+    // Shared close behavior for the three toolbar <details> menus
+    function bindFilterMenus(menuIds) {
+      const menus = menuIds.map((id) => $(id)).filter(Boolean);
+      document.addEventListener('click', (e) => {
+        const path = e.composedPath();
+        for (const menu of menus) {
+          if (menu.open && !path.includes(menu)) menu.open = false;
+        }
+      });
+      for (const menu of menus) {
+        menu.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          menu.open = false;
+          menu.querySelector('summary')?.focus();
+        });
+        menu.addEventListener('toggle', () => {
+          if (!menu.open) return;
+          for (const other of menus) {
+            if (other !== menu && other.open) other.open = false;
+          }
+        });
+      }
+    }
 
     // View mode toggle
     $('view-mode-table').addEventListener('click', () => {
@@ -2661,14 +2797,7 @@
       chooseSearchFields(STANDARD_FIELDS);
       $('search-fields').querySelector('summary').focus();
     });
-    document.addEventListener('click', (e) => {
-      if (!e.composedPath().includes($('search-fields'))) $('search-fields').open = false;
-    });
-    $('search-fields').addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      $('search-fields').open = false;
-      $('search-fields').querySelector('summary').focus();
-    });
+    bindFilterMenus(['location-filter-menu', 'label-filter-menu', 'search-fields']);
     $('items-archived-toggle').addEventListener('change', (e) => {
       state.filters.includeArchived = e.target.checked;
       refreshItems();
