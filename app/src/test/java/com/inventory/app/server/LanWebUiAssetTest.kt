@@ -168,6 +168,8 @@ class LanWebUiAssetTest {
             }
             assertTrue("Missing item preview panel", html.contains("""id="item-panel""""))
             assertFalse("Location sidebar must be replaced by a menu", html.contains("""id="location-sidebar""""))
+            assertTrue("Missing items sort control", html.contains("""id="items-sort""""))
+            assertTrue("Missing items group control", html.contains("""id="items-group""""))
             assertTrue("Missing theme choice", lower.contains("""<select id="theme-select""""))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing SVG favicon link", html.contains("/favicon.svg"))

@@ -977,6 +977,11 @@ input[type="radio"] {
   gap: var(--space-3);
   flex-wrap: wrap;
 }
+.toolbar-select {
+  width: auto;
+  min-block-size: 44px;
+  font-size: 13.5px;
+}
 
 .search-field {
   position: relative;
@@ -1205,6 +1210,34 @@ input[type="radio"] {
 .data-table tbody tr:hover td,
 .data-table tbody tr:hover th {
   background: var(--surface-hover);
+}
+
+.data-table tbody tr.group-row td {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 8px 12px;
+  border-left: 4px solid var(--tag);
+}
+.data-table tbody tr.group-row:hover td {
+  background: var(--surface-2);
+}
+
+.grid-group-heading {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  padding: 4px 0 4px 10px;
+  border-left: 4px solid var(--tag);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .data-table tbody tr.is-selected td,

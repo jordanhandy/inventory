@@ -6,6 +6,8 @@
   const PAGE_SIZE = 200;
   const SESSION_ID_KEY = 'inv_session_id';
   const VIEW_MODE_KEY = 'inv_view_mode';
+  const ITEMS_SORT_KEY = 'inv_items_sort';
+  const ITEMS_GROUP_KEY = 'inv_items_group';
   const THEME_KEY = 'inv_theme';
   const SEARCH_FIELDS_KEY = 'inv_search_fields';
   /** Name in the API, text to show, searched by default. */
@@ -83,6 +85,8 @@
     activeView: 'home',
     defaultCurrency: 'USD',
     viewMode: readStorage(localStorage, VIEW_MODE_KEY) === 'grid' ? 'grid' : 'table',
+    itemsSort: readStorage(localStorage, ITEMS_SORT_KEY) || 'name_asc',
+    itemsGroup: readStorage(localStorage, ITEMS_GROUP_KEY) || 'none',
     searchFields: savedSearchFields(),
     previewItemId: null,
     expandedLocIds: new Set(),
@@ -1199,106 +1203,190 @@
     else renderItemsGrid();
   }
 
+  function sortItemsList(items, sort) {
+    const byNameAsc = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id));
+    const list = items.slice();
+    list.sort((a, b) => {
+      switch (sort) {
+        case 'name_desc':
+          return (b.name || '').localeCompare(a.name || '', undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id));
+        case 'price_desc': {
+          const ap = a.purchasePriceCents, bp = b.purchasePriceCents;
+          if (ap == null && bp == null) return byNameAsc(a, b);
+          if (ap == null) return 1;
+          if (bp == null) return -1;
+          return (bp - ap) || byNameAsc(a, b);
+        }
+        case 'price_asc': {
+          const ap = a.purchasePriceCents, bp = b.purchasePriceCents;
+          if (ap == null && bp == null) return byNameAsc(a, b);
+          if (ap == null) return 1;
+          if (bp == null) return -1;
+          return (ap - bp) || byNameAsc(a, b);
+        }
+        case 'updated_desc':
+          return ((b.updatedAt || 0) - (a.updatedAt || 0)) || byNameAsc(a, b);
+        case 'created_desc':
+          return ((b.createdAt || 0) - (a.createdAt || 0)) || byNameAsc(a, b);
+        case 'quantity_desc':
+          return ((b.quantity || 0) - (a.quantity || 0)) || byNameAsc(a, b);
+        default:
+          return byNameAsc(a, b);
+      }
+    });
+    return list;
+  }
+
+  function groupItemsList(items, groupMode) {
+    if (groupMode === 'none') return [{ key: 'all', title: '', items }];
+    const buckets = new Map();
+    for (const item of items) {
+      let key = null;
+      let title = '';
+      if (groupMode === 'location') {
+        const path = locationFullPath(item.locationId) || item.location?.name || '';
+        key = path ? (item.locationId || path) : null;
+        title = path || 'No location';
+      } else if (groupMode === 'label') {
+        const sortedLabels = (item.labels || []).slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+        const first = sortedLabels[0];
+        key = first ? first.id : null;
+        title = first ? first.name : 'No label';
+      } else if (groupMode === 'manufacturer') {
+        const m = (item.manufacturer || '').trim();
+        key = m ? m.toLowerCase() : null;
+        title = m || 'No manufacturer';
+      }
+      const bucketKey = key == null ? '\uffff' : key;
+      if (!buckets.has(bucketKey)) buckets.set(bucketKey, { key, title, items: [] });
+      buckets.get(bucketKey).items.push(item);
+    }
+    return Array.from(buckets.values()).sort((a, b) => {
+      if ((a.key == null) !== (b.key == null)) return a.key == null ? 1 : -1;
+      return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+    });
+  }
+
   function renderItemsTable() {
     const tbody = $('items-table-body');
     clear(tbody);
-    for (const item of state.items) {
-      const selected = state.selectedItemIds.has(item.id);
-      const previewed = state.previewItemId === item.id;
-      const subParts = [item.manufacturer, item.modelNumber].filter(Boolean);
-      const locPath = locationFullPath(item.locationId) || item.location?.name || '—';
-      const rowClass = [selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
-      const tr = h('tr', { className: rowClass },
-        h('td', { className: 'col-check' },
-          h('label', { className: 'check-hit' },
-            h('input', {
-              type: 'checkbox',
-              checked: selected,
-              'aria-label': 'Select ' + item.name,
-              onChange: (e) => toggleSelectItem(item.id, e.target.checked),
-            }),
+    const ordered = state.filters.q.trim() && state.itemsSort === 'name_asc'
+      ? state.items
+      : sortItemsList(state.items, state.itemsSort);
+    const groups = groupItemsList(ordered, state.itemsGroup);
+    for (const group of groups) {
+      if (state.itemsGroup !== 'none') {
+        tbody.appendChild(h('tr', { className: 'group-row' },
+          h('td', { colspan: '9' }, group.title + ' (' + group.items.length + ')'),
+        ));
+      }
+      for (const item of group.items) {
+        const selected = state.selectedItemIds.has(item.id);
+        const previewed = state.previewItemId === item.id;
+        const subParts = [item.manufacturer, item.modelNumber].filter(Boolean);
+        const locPath = locationFullPath(item.locationId) || item.location?.name || '—';
+        const rowClass = [selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
+        const tr = h('tr', { className: rowClass },
+          h('td', { className: 'col-check' },
+            h('label', { className: 'check-hit' },
+              h('input', {
+                type: 'checkbox',
+                checked: selected,
+                'aria-label': 'Select ' + item.name,
+                onChange: (e) => toggleSelectItem(item.id, e.target.checked),
+              }),
+            ),
           ),
-        ),
-        h('td', { className: 'col-thumb' }, buildThumbNode(item, 'item-thumb')),
-        h('th', { scope: 'row' },
-          h('button', {
-            type: 'button',
-            className: 'item-name-btn',
-            onClick: () => openItemFromList(item.id),
-          }, item.name),
-          item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
-          subParts.length ? h('div', { className: 'item-subline' }, subParts.join(' · ')) : null,
-        ),
-        h('td', { dataset: { label: 'Location' } }, locPath),
-        h('td', { dataset: { label: 'Labels' } },
-          (item.labels || []).length
-            ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
-            : '—',
-        ),
-        h('td', { dataset: { label: 'Asset ID' } },
-          item.assetId ? h('span', { className: 'asset-tag' }, item.assetId) : '—',
-        ),
-        h('td', { className: 'col-num', dataset: { label: 'Qty' } }, String(item.quantity)),
-        h('td', { className: 'col-num', dataset: { label: 'Price' } }, formatPrice(item.purchasePriceCents, item.currency)),
-        h('td', { className: 'col-actions' },
-          h('button', {
-            type: 'button',
-            className: 'btn btn-secondary btn-xs',
-            'aria-label': 'Edit ' + item.name,
-            onClick: () => openItemDrawer(item.id),
-          }, 'Edit'),
-        ),
-      );
-      tbody.appendChild(tr);
-    }
-  }
-
-  function renderItemsGrid() {
-    const grid = $('items-grid');
-    clear(grid);
-    for (const item of state.items) {
-      const selected = state.selectedItemIds.has(item.id);
-      const previewed = state.previewItemId === item.id;
-      const locPath = locationFullPath(item.locationId) || item.location?.name || 'No location';
-      const cardClass = ['item-card', selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
-      const card = h('article', { className: cardClass },
-        h('div', {
-          className: 'item-card-media',
-          onClick: (e) => {
-            if (e.target.closest('input, label')) return;
-            openItemFromList(item.id);
-          },
-        },
-          buildThumbNode(item, ''),
-          h('label', { className: 'item-card-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: selected,
-              'aria-label': 'Select ' + item.name,
-              onChange: (e) => toggleSelectItem(item.id, e.target.checked),
-            }),
-          ),
-        ),
-        h('div', { className: 'item-card-body' },
-          h('div', {},
+          h('td', { className: 'col-thumb' }, buildThumbNode(item, 'item-thumb')),
+          h('th', { scope: 'row' },
             h('button', {
               type: 'button',
               className: 'item-name-btn',
               onClick: () => openItemFromList(item.id),
             }, item.name),
             item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
+            subParts.length ? h('div', { className: 'item-subline' }, subParts.join(' · ')) : null,
           ),
-          h('div', { className: 'meta-text' }, locPath),
-          (item.labels || []).length
-            ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
-            : null,
-          h('div', { className: 'item-card-footer tabular' },
-            h('span', {}, 'Qty ' + item.quantity),
-            h('span', {}, formatPrice(item.purchasePriceCents, item.currency)),
+          h('td', { dataset: { label: 'Location' } }, locPath),
+          h('td', { dataset: { label: 'Labels' } },
+            (item.labels || []).length
+              ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
+              : '—',
           ),
-        ),
-      );
-      grid.appendChild(card);
+          h('td', { dataset: { label: 'Asset ID' } },
+            item.assetId ? h('span', { className: 'asset-tag' }, item.assetId) : '—',
+          ),
+          h('td', { className: 'col-num', dataset: { label: 'Qty' } }, String(item.quantity)),
+          h('td', { className: 'col-num', dataset: { label: 'Price' } }, formatPrice(item.purchasePriceCents, item.currency)),
+          h('td', { className: 'col-actions' },
+            h('button', {
+              type: 'button',
+              className: 'btn btn-secondary btn-xs',
+              'aria-label': 'Edit ' + item.name,
+              onClick: () => openItemDrawer(item.id),
+            }, 'Edit'),
+          ),
+        );
+        tbody.appendChild(tr);
+      }
+    }
+  }
+
+  function renderItemsGrid() {
+    const grid = $('items-grid');
+    clear(grid);
+    const ordered = state.filters.q.trim() && state.itemsSort === 'name_asc'
+      ? state.items
+      : sortItemsList(state.items, state.itemsSort);
+    const groups = groupItemsList(ordered, state.itemsGroup);
+    for (const group of groups) {
+      if (state.itemsGroup !== 'none') {
+        grid.appendChild(h('h3', { className: 'grid-group-heading' }, group.title + ' (' + group.items.length + ')'));
+      }
+      for (const item of group.items) {
+        const selected = state.selectedItemIds.has(item.id);
+        const previewed = state.previewItemId === item.id;
+        const locPath = locationFullPath(item.locationId) || item.location?.name || 'No location';
+        const cardClass = ['item-card', selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
+        const card = h('article', { className: cardClass },
+          h('div', {
+            className: 'item-card-media',
+            onClick: (e) => {
+              if (e.target.closest('input, label')) return;
+              openItemFromList(item.id);
+            },
+          },
+            buildThumbNode(item, ''),
+            h('label', { className: 'item-card-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: selected,
+                'aria-label': 'Select ' + item.name,
+                onChange: (e) => toggleSelectItem(item.id, e.target.checked),
+              }),
+            ),
+          ),
+          h('div', { className: 'item-card-body' },
+            h('div', {},
+              h('button', {
+                type: 'button',
+                className: 'item-name-btn',
+                onClick: () => openItemFromList(item.id),
+              }, item.name),
+              item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
+            ),
+            h('div', { className: 'meta-text' }, locPath),
+            (item.labels || []).length
+              ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
+              : null,
+            h('div', { className: 'item-card-footer tabular' },
+              h('span', {}, 'Qty ' + item.quantity),
+              h('span', {}, formatPrice(item.purchasePriceCents, item.currency)),
+            ),
+          ),
+        );
+        grid.appendChild(card);
+      }
     }
   }
 
@@ -2803,6 +2891,20 @@
     $('items-archived-toggle').addEventListener('change', (e) => {
       state.filters.includeArchived = e.target.checked;
       refreshItems();
+    });
+    const sortSelect = $('items-sort');
+    const groupSelect = $('items-group');
+    sortSelect.value = state.itemsSort;
+    groupSelect.value = state.itemsGroup;
+    sortSelect.addEventListener('change', (e) => {
+      state.itemsSort = e.target.value;
+      writeStorage(localStorage, ITEMS_SORT_KEY, state.itemsSort);
+      renderItems();
+    });
+    groupSelect.addEventListener('change', (e) => {
+      state.itemsGroup = e.target.value;
+      writeStorage(localStorage, ITEMS_GROUP_KEY, state.itemsGroup);
+      renderItems();
     });
     $('clear-filters-btn').addEventListener('click', () => {
       setFilters();
