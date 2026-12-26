@@ -55,6 +55,7 @@ import com.inventory.app.model.ConflictMode
 import com.inventory.app.model.ImportFormat
 import com.inventory.app.model.ImportRowWarning
 import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.FitText
 import com.inventory.app.ui.common.OutlinedButton
 import java.io.File
 import java.io.IOException
@@ -108,7 +109,7 @@ fun ImportWizardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Homebox Import") },
+                title = { FitText("Homebox Import") },
                 navigationIcon = {
                     IconButton(
                         enabled = state.importState !is ImportWizardState.Importing,

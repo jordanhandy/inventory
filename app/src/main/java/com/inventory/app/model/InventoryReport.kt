@@ -38,6 +38,7 @@ data class LocationReportRow(
     val itemCount: Int,
     val unitCount: Int,
     val totalsByCurrency: Map<String, Long>,
+    val isTopLevel: Boolean = false,
 )
 
 data class InventoryReport(
@@ -194,6 +195,7 @@ fun buildInventoryReport(
                     itemCount = acc.itemCount,
                     unitCount = acc.unitCount,
                     totalsByCurrency = acc.totals.toMap(),
+                    isTopLevel = loc.parentId !in locById,
                 ),
             )
         }

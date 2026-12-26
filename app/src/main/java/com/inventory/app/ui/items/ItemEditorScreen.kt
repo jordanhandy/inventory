@@ -1,17 +1,25 @@
 package com.inventory.app.ui.items
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,21 +30,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,7 +48,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,18 +60,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.inventory.app.ui.common.Button
 import com.inventory.app.ui.common.Chip
 import com.inventory.app.ui.common.CurrencyDropdown
+import com.inventory.app.ui.common.FilledTonalButton
 import com.inventory.app.ui.common.LabeledField
 import com.inventory.app.ui.common.LocationCombobox
-import com.inventory.app.ui.common.OutlinedButton
+import com.inventory.app.ui.common.PageBar
+import com.inventory.app.ui.common.isLargeText
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
+import androidx.compose.material3.Button as MaterialButton
 
 private fun newId() = UUID.randomUUID().toString()
 
@@ -105,7 +118,7 @@ fun ItemEditorScreen(
         )
     }
     var files by rememberSaveable(itemId) { mutableStateOf(emptyList<PendingFile>()) }
-    var showMore by rememberSaveable(itemId) { mutableStateOf(!isNew) }
+    var open by rememberSaveable(itemId) { mutableStateOf(if (isNew) emptySet() else EditorSection.entries.toSet()) }
     var errors by remember(itemId) { mutableStateOf(ItemValidationErrors()) }
     var isSaving by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -128,9 +141,17 @@ fun ItemEditorScreen(
         Uri.parse(file.uri).takeIf { it.scheme == "file" }?.path?.let { File(it).delete() }
     }
 
-    fun showErrors(found: ItemValidationErrors) {
+    fun toggle(section: EditorSection) {
+        open = if (section in open) open - section else open + section
+    }
+
+    suspend fun showErrors(found: ItemValidationErrors) {
         errors = found
-        if (found.priceError != null || found.currencyError != null || found.customFieldsError != null) showMore = true
+        open = open + found.sections
+        // The sections follow the fields that are always visible, and those follow the files of a new item.
+        val fields = if (isNew) 1 else 0
+        val inFields = found.nameError != null || found.quantityError != null
+        list.animateScrollToItem(if (inFields) fields else fields + 1 + found.sections.minOf { it.ordinal })
     }
 
     fun save(addAnother: Boolean) {
@@ -148,7 +169,7 @@ fun ItemEditorScreen(
                             } else if (addAnother) {
                                 draft = draft.next(newId())
                                 errors = ItemValidationErrors()
-                                showMore = false
+                                open = emptySet()
                                 list.scrollToItem(0)
                                 ItemSaveResult.Error("Added ${result.item.name}")
                             } else {
@@ -171,26 +192,19 @@ fun ItemEditorScreen(
         }
     }
 
+    // On a low screen the keyboard and a fixed bar would leave no room for the form.
+    val barInList = LocalConfiguration.current.screenHeightDp < 480
+    val saveBar = @Composable { modifier: Modifier ->
+        SaveBar(isSaving, onSave = { save(addAnother = false) }, onSaveAndAdd = { save(addAnother = true) }.takeIf { isNew }, modifier)
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(if (itemId == null) "New Item" else "Edit Item") },
-                navigationIcon = {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close editor")
-                    }
-                },
-                actions = {
-                    Button(
-                        enabled = !isLoading && !loadFailed && !isSaving,
-                        onClick = { save(addAnother = false) },
-                        modifier = Modifier.padding(end = 12.dp),
-                    ) {
-                        Text(if (isSaving) "Saving…" else "Save")
-                    }
-                },
-            )
+            PageBar(if (isNew) "New item" else "Edit item", onCancel)
+        },
+        bottomBar = {
+            if (!isLoading && !loadFailed && !barInList) saveBar(Modifier.imePadding().padding(horizontal = 20.dp, vertical = 10.dp))
         },
     ) { innerPadding ->
         when {
@@ -219,94 +233,14 @@ fun ItemEditorScreen(
                 }
             }
             else -> {
-                val selectedLocationName = listState.locations
-                    .firstOrNull { it.id == draft.locationId }
-                    ?.name
-                    ?: "None"
-
-                val nameField: @Composable () -> Unit = {
-                    LabeledField(
-                        value = draft.name,
-                        onValueChange = {
-                            draft = draft.copy(name = it)
-                            errors = errors.copy(nameError = null)
-                        },
-                        label = "Name *",
-                        error = errors.nameError,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                val quantityField: @Composable () -> Unit = {
-                    LabeledField(
-                        value = draft.quantityText,
-                        onValueChange = {
-                            draft = draft.copy(quantityText = it)
-                            errors = errors.copy(quantityError = null)
-                        },
-                        label = "Quantity",
-                        error = errors.quantityError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                val locationField: @Composable () -> Unit = {
-                    LocationCombobox(
-                        locations = listState.locations,
-                        selectedLocationId = draft.locationId,
-                        onSelectLocation = { draft = draft.copy(locationId = it) },
-                        label = "Location",
-                        noneLabel = "None",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                val labelsField: @Composable () -> Unit = {
-                    Text("Labels", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listState.labels.forEach { label ->
-                            val selected = label.id in draft.labelIds
-                            Chip(
-                                selected = selected,
-                                onClick = {
-                                    val next = if (selected) {
-                                        draft.labelIds - label.id
-                                    } else {
-                                        draft.labelIds + label.id
-                                    }
-                                    draft = draft.copy(labelIds = next)
-                                },
-                                text = label.name,
-                                leading = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary),
-                                            ),
-                                    )
-                                },
-                            )
-                        }
-                        AssistChip(
-                            onClick = { showNewLabelDialog = true },
-                            label = { Text("New label") },
-                            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) },
-                        )
-                    }
-                }
-
                 LazyColumn(
                     state = list,
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
                         .imePadding(),
                 ) {
                     if (isNew) {
@@ -323,32 +257,52 @@ fun ItemEditorScreen(
                         }
                     }
                     item(key = "key-fields") {
-                        EditorSectionCard("Key details") {
-                            nameField()
-                            locationField()
-                            quantityField()
-                            labelsField()
-                        }
-                    }
-                    if (isNew) {
-                        item(key = "actions") {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedButton(
-                                    onClick = { save(addAnother = true) },
-                                    enabled = !isSaving,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { Text("Save and add another") }
-                                TextButton(onClick = { showMore = !showMore }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (showMore) "Fewer details" else "More details")
-                                    Icon(if (showMore) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
-                                }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LabeledField(
+                                value = draft.name,
+                                onValueChange = {
+                                    draft = draft.copy(name = it)
+                                    errors = errors.copy(nameError = null)
+                                },
+                                label = "Name *",
+                                error = errors.nameError,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            LocationCombobox(
+                                locations = listState.locations,
+                                selectedLocationId = draft.locationId,
+                                onSelectLocation = { draft = draft.copy(locationId = it) },
+                                label = "Location",
+                                noneLabel = "None",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            FieldPair({ field ->
+                                LabeledField(
+                                    value = draft.quantityText,
+                                    onValueChange = {
+                                        draft = draft.copy(quantityText = it)
+                                        errors = errors.copy(quantityError = null)
+                                    },
+                                    label = "Quantity",
+                                    error = errors.quantityError,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = field,
+                                )
+                            }) { field ->
+                                LabeledField(
+                                    value = draft.assetId,
+                                    onValueChange = { draft = draft.copy(assetId = it) },
+                                    label = "Asset ID",
+                                    singleLine = true,
+                                    modifier = field,
+                                )
                             }
                         }
                     }
-                    if (!showMore) return@LazyColumn
-
-                    item(key = "description") {
-                        EditorSectionCard("Description") {
+                    item(key = EditorSection.DESCRIPTION) {
+                        Section(EditorSection.DESCRIPTION, EditorSection.DESCRIPTION in open, { toggle(EditorSection.DESCRIPTION) }) {
                             LabeledField(
                                 value = draft.description,
                                 onValueChange = { draft = draft.copy(description = it) },
@@ -356,13 +310,42 @@ fun ItemEditorScreen(
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            LabeledField(
-                                value = draft.assetId,
-                                onValueChange = { draft = draft.copy(assetId = it) },
-                                label = "Asset ID",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Text("Labels", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listState.labels.forEach { label ->
+                                    val selected = label.id in draft.labelIds
+                                    Chip(
+                                        selected = selected,
+                                        onClick = {
+                                            val next = if (selected) {
+                                                draft.labelIds - label.id
+                                            } else {
+                                                draft.labelIds + label.id
+                                            }
+                                            draft = draft.copy(labelIds = next)
+                                        },
+                                        text = label.name,
+                                        leading = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary),
+                                                    ),
+                                            )
+                                        },
+                                    )
+                                }
+                                AssistChip(
+                                    onClick = { showNewLabelDialog = true },
+                                    label = { Text("New label") },
+                                    leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) },
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -370,15 +353,15 @@ fun ItemEditorScreen(
                             ) {
                                 Text("Archived", style = MaterialTheme.typography.bodyLarge)
                                 Switch(
+                                    modifier = Modifier.semantics { contentDescription = "Archived" },
                                     checked = draft.archived,
                                     onCheckedChange = { draft = draft.copy(archived = it) },
                                 )
                             }
                         }
                     }
-
-                    item(key = "hardware") {
-                        EditorSectionCard("Hardware") {
+                    item(key = EditorSection.MAKER) {
+                        Section(EditorSection.MAKER, EditorSection.MAKER in open, { toggle(EditorSection.MAKER) }) {
                             LabeledField(
                                 value = draft.manufacturer,
                                 onValueChange = { draft = draft.copy(manufacturer = it) },
@@ -402,13 +385,9 @@ fun ItemEditorScreen(
                             )
                         }
                     }
-
-                    item(key = "purchase") {
-                        EditorSectionCard("Purchase & Warranty") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
+                    item(key = EditorSection.PURCHASE) {
+                        Section(EditorSection.PURCHASE, EditorSection.PURCHASE in open, { toggle(EditorSection.PURCHASE) }) {
+                            FieldPair({ field ->
                                 LabeledField(
                                     value = draft.purchasePriceText,
                                     onValueChange = {
@@ -419,8 +398,9 @@ fun ItemEditorScreen(
                                     error = errors.priceError,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(0.55f),
+                                    modifier = field,
                                 )
+                            }) { field ->
                                 CurrencyDropdown(
                                     selectedCode = draft.currency,
                                     onSelectCurrency = {
@@ -430,7 +410,7 @@ fun ItemEditorScreen(
                                     compact = true,
                                     isError = errors.currencyError != null,
                                     errorText = errors.currencyError,
-                                    modifier = Modifier.weight(0.45f),
+                                    modifier = field,
                                 )
                             }
                             LabeledField(
@@ -440,32 +420,29 @@ fun ItemEditorScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
+                            FieldPair({ field ->
                                 LabeledField(
                                     value = draft.purchaseDate,
                                     onValueChange = { draft = draft.copy(purchaseDate = it) },
                                     label = "Purchase date",
                                     placeholder = "YYYY-MM-DD",
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = field,
                                 )
+                            }) { field ->
                                 LabeledField(
                                     value = draft.warrantyExpiresAt,
                                     onValueChange = { draft = draft.copy(warrantyExpiresAt = it) },
                                     label = "Warranty expires",
                                     placeholder = "YYYY-MM-DD",
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = field,
                                 )
                             }
                         }
                     }
-
-                    item(key = "notes") {
-                        EditorSectionCard("Notes") {
+                    item(key = EditorSection.NOTES) {
+                        Section(EditorSection.NOTES, EditorSection.NOTES in open, { toggle(EditorSection.NOTES) }) {
                             LabeledField(
                                 value = draft.notes,
                                 onValueChange = { draft = draft.copy(notes = it) },
@@ -474,15 +451,18 @@ fun ItemEditorScreen(
                                 maxLines = 6,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-                    }
-
-                    item(key = "custom-fields") {
-                        EditorSectionCard("Custom fields") {
+                            Text("Custom fields", style = MaterialTheme.typography.titleSmall)
+                            errors.customFieldsError?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             draft.customFields.forEachIndexed { index, (key, value) ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Bottom,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     LabeledField(
@@ -525,14 +505,7 @@ fun ItemEditorScreen(
                                     }
                                 }
                             }
-                            errors.customFieldsError?.let { msg ->
-                                Text(
-                                    text = msg,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = {
                                     draft = draft.copy(customFields = draft.customFields + ("" to ""))
                                 },
@@ -543,6 +516,7 @@ fun ItemEditorScreen(
                             }
                         }
                     }
+                    if (barInList) item(key = "save") { saveBar(Modifier.padding(top = 6.dp)) }
                 }
             }
         }
@@ -593,21 +567,71 @@ fun ItemEditorScreen(
 }
 
 @Composable
-private fun EditorSectionCard(
-    title: String,
-    content: @Composable () -> Unit,
+private fun Section(section: EditorSection, open: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+            Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Icon(if (open) Icons.Rounded.Remove else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
         }
+        if (open) {
+            Column(
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+/** Two fields side by side, or below each other for large text. */
+@Composable
+private fun FieldPair(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    if (isLargeText()) {
+        first(Modifier.fillMaxWidth())
+        second(Modifier.fillMaxWidth())
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
+        }
+    }
+}
+
+/** [onSaveAndAdd] is null when an existing item is edited. */
+@Composable
+private fun SaveBar(isSaving: Boolean, onSave: () -> Unit, onSaveAndAdd: (() -> Unit)?, modifier: Modifier) = Row(
+    modifier = modifier
+        .fillMaxWidth()
+        .height(IntrinsicSize.Min),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    val button = Modifier.heightIn(min = 52.dp).fillMaxHeight()
+    val padding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+    if (onSaveAndAdd != null) {
+        OutlinedButton(
+            onClick = onSaveAndAdd,
+            modifier = button.weight(if (isLargeText()) 1.5f else 1f),
+            enabled = !isSaving,
+            shape = MaterialTheme.shapes.medium,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface),
+            contentPadding = padding,
+        ) { Text("Save and add another", textAlign = TextAlign.Center) }
+    }
+    MaterialButton(onSave, button.weight(1f), enabled = !isSaving, shape = MaterialTheme.shapes.medium, contentPadding = padding) {
+        Text(if (isSaving) "Saving…" else "Save item", textAlign = TextAlign.Center)
     }
 }

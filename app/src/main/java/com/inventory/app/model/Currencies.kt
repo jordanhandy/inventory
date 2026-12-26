@@ -77,13 +77,14 @@ fun currencyDropdownOptions(currentCode: String?): List<CurrencyOption> {
     return listOf(findCurrency(normalized)) + COMMON_CURRENCIES
 }
 
-/** Formats minor-unit [cents] (always stored x100 in Catalogic) for display in [currencyCode]. */
-fun formatMoney(cents: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
+/** Formats minor-unit [cents] (always stored x100 in Catalogic) for display in [currencyCode]. [wholeUnits] rounds to full units. */
+fun formatMoney(cents: Long, currencyCode: String, locale: Locale = Locale.getDefault(), wholeUnits: Boolean = false): String {
     val option = findCurrency(currencyCode)
-    val major = BigDecimal(cents).divide(BigDecimal(100), option.decimals, RoundingMode.HALF_UP)
+    val decimals = if (wholeUnits) 0 else option.decimals
+    val major = BigDecimal(cents).divide(BigDecimal(100), decimals, RoundingMode.HALF_UP)
     val formatter = NumberFormat.getCurrencyInstance(locale)
-    formatter.maximumFractionDigits = option.decimals
-    formatter.minimumFractionDigits = option.decimals
+    formatter.maximumFractionDigits = decimals
+    formatter.minimumFractionDigits = decimals
     return runCatching {
         formatter.currency = Currency.getInstance(option.code)
         formatter.format(major)

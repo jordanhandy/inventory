@@ -18,12 +18,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,22 +32,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -56,8 +56,9 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,7 +70,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,9 +92,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -104,9 +110,19 @@ import coil.compose.AsyncImage
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.ItemDetail
+import com.inventory.app.model.LocationPathIndex
 import com.inventory.app.model.MediaBlobStore
+import com.inventory.app.ui.common.AssetTag
+import com.inventory.app.ui.common.BluePanel
 import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.Chip
+import com.inventory.app.ui.common.HeaderButton
 import com.inventory.app.ui.common.OutlinedButton
+import com.inventory.app.ui.common.PageBar
+import com.inventory.app.ui.common.Panel
+import com.inventory.app.ui.common.SectionHeading
+import com.inventory.app.ui.common.formatDate
+import com.inventory.app.ui.common.isLargeText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +131,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+
+private enum class DetailTab(val title: String) { DETAILS("Details"), ATTACHMENTS("Attachments"), NOTES("Notes") }
 
 private sealed interface DetailLoadState {
     data object Loading : DetailLoadState
@@ -142,6 +160,8 @@ fun ItemDetailScreen(
     val loadState by detailFlow.collectAsState(initial = DetailLoadState.Loading)
 
     var viewerAttachment by remember { mutableStateOf<Attachment?>(null) }
+    var tab by rememberSaveable { mutableStateOf(DetailTab.DETAILS) }
+    var menuOpen by remember { mutableStateOf(false) }
     var deleteItemConfirm by remember { mutableStateOf(false) }
     var deleteAttachmentTarget by remember { mutableStateOf<Attachment?>(null) }
 
@@ -209,34 +229,24 @@ fun ItemDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = detail?.item?.name ?: "Item",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (detail != null) {
-                        IconButton(onClick = { onEditClick(itemId) }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit item")
-                        }
-                        IconButton(onClick = { deleteItemConfirm = true }) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = "Delete item",
-                                tint = MaterialTheme.colorScheme.error,
+            PageBar("", onBack) {
+                if (detail != null) {
+                    HeaderButton("Edit", { onEditClick(itemId) })
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Item actions") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    menuOpen = false
+                                    deleteItemConfirm = true
+                                },
                             )
                         }
                     }
-                },
-            )
+                }
+            }
         },
     ) { innerPadding ->
         when {
@@ -266,48 +276,47 @@ fun ItemDetailScreen(
             }
             else -> {
                 val item = detail.item
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                val primary = detail.primaryAttachment()
+                val path = remember(listState.locations, detail.location) {
+                    detail.location?.let { LocationPathIndex(listState.locations).displayPath(it.id) ?: it.name }
+                }
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(key = "header") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                detail.location?.let { loc ->
-                                    AssistChip(
-                                        onClick = { onLocationClick(loc.id) },
-                                        label = { Text(loc.name) },
-                                        leadingIcon = { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp)) },
-                                    )
-                                }
-                                if (item.archived) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                        shape = RoundedCornerShape(8.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(Icons.Rounded.Archive, null, Modifier.size(14.dp))
-                                            Text("Archived", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                }
-                            }
+                    PrimaryPhoto(primary, viewModel.blobStore) { viewerAttachment = primary }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(item.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                        item.assetId?.takeIf { it.isNotBlank() }?.let { AssetTag(it, Modifier.align(Alignment.CenterVertically), maxLines = Int.MAX_VALUE) }
+                    }
+                    if (item.archived) ArchivedTag()
+                    detail.location?.let { location ->
+                        BluePanel(onClick = { onLocationClick(location.id) }) {
+                            Text("Location", style = MaterialTheme.typography.labelMedium)
+                            Text(path ?: location.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 24.sp))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DetailTab.entries.forEach { entry ->
+                            val text = if (entry == DetailTab.ATTACHMENTS) "${entry.title} (${detail.attachments.size})" else entry.title
+                            Chip(text, tab == entry, { tab = entry }, Modifier.semantics { role = Role.Tab })
+                        }
+                    }
+                    when (tab) {
+                        DetailTab.DETAILS -> {
                             if (item.description.isNotBlank()) {
-                                Text(
-                                    text = item.description,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Text(item.description, style = MaterialTheme.typography.bodyLarge)
                             }
                             if (detail.labels.isNotEmpty()) {
                                 FlowRow(
@@ -338,162 +347,125 @@ fun ItemDetailScreen(
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    item(key = "media") {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("Media (${detail.attachments.size})", style = MaterialTheme.typography.titleMedium)
-                                    if (isImportingMedia) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Rows(
+                                buildList {
+                                    add("Quantity" to item.quantity.toString())
+                                    if (item.manufacturer.isNotBlank()) add("Manufacturer" to item.manufacturer)
+                                    if (item.modelNumber.isNotBlank()) add("Model number" to item.modelNumber)
+                                    if (item.serialNumber.isNotBlank()) add("Serial number" to item.serialNumber)
+                                    item.purchasePriceCents?.let {
+                                        add("Purchase price" to ItemsViewModel.formatCurrency(it, item.currency))
                                     }
-                                }
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    OutlinedButton(
-                                        enabled = !isImportingMedia,
-                                        onClick = {
-                                            captureLauncher.launch(
-                                                MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_PHOTO),
-                                            )
-                                        },
-                                    ) {
-                                        Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Photo")
-                                    }
-                                    OutlinedButton(
-                                        enabled = !isImportingMedia,
-                                        onClick = {
-                                            captureLauncher.launch(
-                                                MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_VIDEO),
-                                            )
-                                        },
-                                    ) {
-                                        Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Video")
-                                    }
-                                    OutlinedButton(
-                                        enabled = !isImportingMedia,
-                                        onClick = {
-                                            photoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                                            )
-                                        },
-                                    ) {
-                                        Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Gallery")
-                                    }
-                                    OutlinedButton(
-                                        enabled = !isImportingMedia,
-                                        onClick = {
-                                            documentLauncher.launch(arrayOf("image/*", "video/*", "application/pdf"))
-                                        },
-                                    ) {
-                                        Icon(Icons.Rounded.FolderOpen, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("File / PDF")
-                                    }
-                                }
-
-                                if (detail.attachments.isEmpty()) {
-                                    Text(
-                                        text = "No attachments yet. Add photos, videos, or PDF manuals.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                } else {
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        items(detail.attachments, key = { it.id }) { attachment ->
-                                            AttachmentTile(
-                                                attachment = attachment,
-                                                blobStore = viewModel.blobStore,
-                                                onOpen = { viewerAttachment = attachment },
-                                                onSetPrimary = {
-                                                    scope.launch {
-                                                        viewModel.setPrimaryAttachment(itemId, attachment.id)
-                                                            .onSuccess {
-                                                                snackbarHostState.showSnackbar("Set as primary photo")
-                                                            }
-                                                            .onFailure {
-                                                                snackbarHostState.showSnackbar(
-                                                                    it.message ?: "Failed to update primary photo",
-                                                                )
-                                                            }
-                                                    }
-                                                },
-                                                onDelete = { deleteAttachmentTarget = attachment },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "metadata") {
-                        MetadataSection(
-                            title = "Details",
-                            rows = buildList {
-                                add("Quantity" to item.quantity.toString())
-                                item.assetId?.takeIf { it.isNotBlank() }?.let { add("Asset ID" to it) }
-                                if (item.manufacturer.isNotBlank()) add("Manufacturer" to item.manufacturer)
-                                if (item.modelNumber.isNotBlank()) add("Model" to item.modelNumber)
-                                if (item.serialNumber.isNotBlank()) add("Serial number" to item.serialNumber)
-                                item.purchasePriceCents?.let {
-                                    add("Purchase price" to ItemsViewModel.formatCurrency(it, item.currency))
-                                }
-                                if (item.purchaseFrom.isNotBlank()) add("Purchased from" to item.purchaseFrom)
-                                item.purchaseDate?.takeIf { it.isNotBlank() }?.let { add("Purchase date" to it) }
-                                item.warrantyExpiresAt?.takeIf { it.isNotBlank() }?.let { add("Warranty expires" to it) }
-                            },
-                        )
-                    }
-
-                    if (item.notes.isNotBlank()) {
-                        item(key = "notes") {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text("Notes", style = MaterialTheme.typography.titleMedium)
-                                    Text(item.notes, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-
-                    if (item.customFields.isNotEmpty()) {
-                        item(key = "custom-fields") {
-                            MetadataSection(
-                                title = "Custom fields",
-                                rows = item.customFields.entries.map { it.key to it.value },
+                                    if (item.purchaseFrom.isNotBlank()) add("Purchased from" to item.purchaseFrom)
+                                    item.purchaseDate?.takeIf { it.isNotBlank() }?.let { add("Purchase date" to formatDate(it)) }
+                                    item.warrantyExpiresAt?.takeIf { it.isNotBlank() }?.let { add("Warranty expires" to formatDate(it)) }
+                                },
                             )
+                            if (item.customFields.isNotEmpty()) {
+                                SectionHeading("Custom fields")
+                                Rows(item.customFields.entries.map { it.key to it.value })
+                            }
+                        }
+                        DetailTab.ATTACHMENTS -> Panel {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Add attachment", style = MaterialTheme.typography.titleMedium)
+                                if (isImportingMedia) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    enabled = !isImportingMedia,
+                                    onClick = {
+                                        captureLauncher.launch(
+                                            MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_PHOTO),
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Photo")
+                                }
+                                OutlinedButton(
+                                    enabled = !isImportingMedia,
+                                    onClick = {
+                                        captureLauncher.launch(
+                                            MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_VIDEO),
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Video")
+                                }
+                                OutlinedButton(
+                                    enabled = !isImportingMedia,
+                                    onClick = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Gallery")
+                                }
+                                OutlinedButton(
+                                    enabled = !isImportingMedia,
+                                    onClick = {
+                                        documentLauncher.launch(arrayOf("image/*", "video/*", "application/pdf"))
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("File / PDF")
+                                }
+                            }
+
+                            if (detail.attachments.isEmpty()) {
+                                Text(
+                                    text = "No attachments yet. Add photos, videos, or PDF manuals.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(detail.attachments, key = { it.id }) { attachment ->
+                                        AttachmentTile(
+                                            attachment = attachment,
+                                            blobStore = viewModel.blobStore,
+                                            onOpen = { viewerAttachment = attachment },
+                                            onSetPrimary = {
+                                                scope.launch {
+                                                    viewModel.setPrimaryAttachment(itemId, attachment.id)
+                                                        .onSuccess {
+                                                            snackbarHostState.showSnackbar("Set as primary photo")
+                                                        }
+                                                        .onFailure {
+                                                            snackbarHostState.showSnackbar(
+                                                                it.message ?: "Failed to update primary photo",
+                                                            )
+                                                        }
+                                                }
+                                            },
+                                            onDelete = { deleteAttachmentTarget = attachment },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        DetailTab.NOTES -> Panel {
+                            Text(item.notes.ifBlank { "No notes" }, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -609,12 +581,7 @@ private fun AttachmentTile(
     onSetPrimary: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val thumb = blobStore.thumbFileFor(attachment.sha256)
-    val model = when {
-        thumb.exists() -> thumb
-        attachment.kind == AttachmentKind.PHOTO -> blobStore.fileFor(attachment.sha256).takeIf { it.exists() }
-        else -> null
-    }
+    val model = blobStore.thumbnailFor(attachment)
     Column(
         modifier = Modifier.width(136.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -746,40 +713,55 @@ private fun AttachmentTile(
 }
 
 @Composable
-private fun MetadataSection(
-    title: String,
-    rows: List<Pair<String, String>>,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+private fun PrimaryPhoto(attachment: Attachment?, blobStore: MediaBlobStore, onOpen: () -> Unit) {
+    // The full photo, because the thumbnail is too small for this size.
+    val model = attachment?.let {
+        blobStore.fileFor(it.sha256).takeIf { file -> it.kind == AttachmentKind.PHOTO && file.exists() } ?: blobStore.thumbnailFor(it)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(200.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (attachment != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(10.dp))
-            rows.forEachIndexed { index, (label, value) ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
+        if (model != null) {
+            AsyncImage(model, contentDescription = attachment.originalFilename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Icon(
+                if (attachment == null) Icons.Rounded.Inventory2 else Icons.Rounded.Description,
+                contentDescription = attachment?.originalFilename,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(56.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Rows(rows: List<Pair<String, String>>) = Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surfaceContainer,
+) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        rows.forEachIndexed { index, (label, value) ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val row = Modifier.fillMaxWidth().padding(vertical = 9.dp).semantics(mergeDescendants = true) {}
+            val name = @Composable { modifier: Modifier ->
+                Text(label, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (isLargeText()) {
+                Column(row) {
+                    name(Modifier)
+                    Text(value, style = MaterialTheme.typography.labelLarge)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(0.4f),
-                    )
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        modifier = Modifier.weight(0.6f),
-                    )
+            } else {
+                Row(row, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    name(Modifier.weight(0.4f))
+                    Text(value, Modifier.weight(0.6f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

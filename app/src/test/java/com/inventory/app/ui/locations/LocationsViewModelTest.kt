@@ -70,6 +70,33 @@ class LocationsViewModelTest {
         assertEquals("House > Garage > Workbench", rows[2].pathLabel)
     }
 
+    private fun tree(vararg parents: Pair<String, String?>) = LocationsViewModel.buildLocationTreeRows(
+        parents.map { (id, parent) -> Location(id = id, parentId = parent, name = id, createdAt = 1L, updatedAt = 1L) },
+        emptyMap(),
+    )
+
+    private fun visible(rows: List<LocationTreeRow>, vararg open: String) =
+        LocationsViewModel.visibleRows(rows, open.toSet()).map { it.location.id }
+
+    @Test
+    fun visibleRows_showsOnlyRowsWhoseAncestorsAreAllOpen() {
+        val rows = tree("garage" to null, "shelf" to "garage", "bin" to "shelf", "office" to null)
+
+        assertEquals(listOf("garage", "office"), visible(rows))
+        assertEquals(listOf("garage", "shelf", "office"), visible(rows, "garage"))
+        assertEquals(listOf("garage", "office"), visible(rows, "shelf"))
+        assertEquals(listOf("garage", "shelf", "bin", "office"), visible(rows, "garage", "shelf"))
+        assertEquals(listOf("garage", "office"), visible(rows, "deleted"))
+    }
+
+    @Test
+    fun visibleRows_keepsCyclesAndOrphansReachable() {
+        val rows = tree("a" to "b", "b" to "a", "lost" to "missing")
+
+        assertEquals(listOf("lost", "a"), visible(rows))
+        assertEquals(listOf("lost", "a", "b"), visible(rows, "a"))
+    }
+
     @Test
     fun treeRows_handlesParentCycleWithoutLooping() = runTest(testDispatcher) {
         repository.upsertLocation(Location(id = "a", parentId = "b", name = "A", createdAt = 1L, updatedAt = 1L))

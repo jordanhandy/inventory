@@ -5,6 +5,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class CurrenciesTest {
     @Test
@@ -44,5 +45,13 @@ class CurrenciesTest {
         val codes = COMMON_CURRENCIES.map { it.code }.toSet()
         assertTrue(codes.containsAll(listOf("USD", "CAD", "EUR", "GBP", "AUD", "JPY", "CHF")))
         assertNotNull(COMMON_CURRENCIES.firstOrNull { it.code == "USD" })
+    }
+
+    @Test
+    fun `whole units round half up and leave currencies without decimals alone`() {
+        assertEquals("\$14,821", formatMoney(1482050L, "USD", Locale.US, wholeUnits = true))
+        assertEquals("\$14,820.50", formatMoney(1482050L, "USD", Locale.US))
+        assertEquals("\$14,820", formatMoney(1482049L, "USD", Locale.US, wholeUnits = true))
+        assertEquals(formatMoney(150000L, "JPY", Locale.US), formatMoney(150000L, "JPY", Locale.US, wholeUnits = true))
     }
 }

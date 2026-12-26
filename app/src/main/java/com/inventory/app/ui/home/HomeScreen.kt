@@ -1,126 +1,105 @@
 package com.inventory.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.inventory.app.model.CurrencyTotal
+import androidx.compose.ui.unit.sp
 import com.inventory.app.model.InventoryReport
 import com.inventory.app.model.LocationReportRow
 import com.inventory.app.model.PriceTierSummary
 import com.inventory.app.model.TopValuedItem
 import com.inventory.app.model.formatMoney
+import com.inventory.app.ui.common.AddButton
+import com.inventory.app.ui.common.BluePanel
 import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.FitText
+import com.inventory.app.ui.common.MutedText
 import com.inventory.app.ui.common.OutlinedButton
+import com.inventory.app.ui.common.PageBar
+import com.inventory.app.ui.common.Panel
+import com.inventory.app.ui.common.SectionHeading
+import com.inventory.app.ui.common.isLargeText
+import com.inventory.app.ui.theme.MonoTag
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
     onAddItemClick: () -> Unit,
-    onBrowseItemsClick: () -> Unit,
+    onSearchClick: () -> Unit,
     onItemClick: (String) -> Unit,
     onLocationClick: (String?) -> Unit,
+    onAllLocationsClick: () -> Unit,
     onImportClick: () -> Unit,
+    onOpenTools: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val isEmpty = state.report?.let { it.totalItems == 0 && it.archivedItems == 0 } == true
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Catalogic") },
-                actions = {
-                    IconButton(onClick = onAddItemClick) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add item")
-                    }
-                },
-            )
+            PageBar("Catalogic") {
+                Surface(onOpenTools, Modifier.size(44.dp), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Tools and settings", modifier = Modifier.padding(11.dp))
+                }
+            }
         },
+        floatingActionButton = { if (!state.isLoading && !isEmpty) AddButton("Add item", onAddItemClick) },
     ) { innerPadding ->
+        val modifier = Modifier.fillMaxSize().padding(innerPadding)
+        val report = state.report
         when {
-            state.isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+            state.isLoading -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+
+            state.errorMessage != null -> Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(state.errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
             }
 
-            state.errorMessage != null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(state.errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
-                }
-            }
+            isEmpty -> EmptyHomeState(modifier, onAddItemClick, onImportClick)
 
-            state.report != null -> {
-                val report = state.report!!
-                if (report.totalItems == 0 && report.archivedItems == 0) {
-                    EmptyHomeState(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        onAddItemClick = onAddItemClick,
-                        onImportClick = onImportClick,
-                    )
-                } else {
-                    HomeReportContent(
-                        report = report,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        onAddItemClick = onAddItemClick,
-                        onBrowseItemsClick = onBrowseItemsClick,
-                        onItemClick = onItemClick,
-                        onLocationClick = onLocationClick,
-                    )
-                }
-            }
+            report != null -> HomeReport(report, modifier, onSearchClick, onItemClick, onLocationClick, onAllLocationsClick)
         }
     }
 }
@@ -162,318 +141,194 @@ private fun EmptyHomeState(
 }
 
 @Composable
-private fun HomeReportContent(
+private fun HomeReport(
     report: InventoryReport,
     modifier: Modifier,
-    onAddItemClick: () -> Unit,
-    onBrowseItemsClick: () -> Unit,
+    onSearchClick: () -> Unit,
     onItemClick: (String) -> Unit,
     onLocationClick: (String?) -> Unit,
+    onAllLocationsClick: () -> Unit,
 ) {
+    val topLocations = report.locationSummaries.filter { it.isTopLevel && it.locationId != null }.take(4)
+    // Two tiles side by side have no room for large text.
+    val columns = if (isLargeText()) 1 else 2
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        // Room for the add button at the end.
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "asset-summary") {
-            AssetAccountsCard(
-                report = report,
-                onAddItemClick = onAddItemClick,
-                onBrowseItemsClick = onBrowseItemsClick,
-            )
+        item(key = "search") { SearchButton(onSearchClick) }
+        item(key = "value") { ValueCard(report) }
+
+        item(key = "locations-heading") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionHeading("Storage locations", Modifier.weight(1f))
+                TextButton(onAllLocationsClick, contentPadding = PaddingValues(0.dp)) {
+                    Text("All locations", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (topLocations.isEmpty()) {
+            item(key = "no-locations") { MutedText("No locations assigned yet.") }
+        }
+        items(topLocations.chunked(columns), key = { "locations-${it.first().locationId}" }) { pair ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { row -> LocationTile(row, report.defaultCurrency, Modifier.weight(1f).fillMaxHeight()) { onLocationClick(row.locationId) } }
+                if (pair.size < columns) Spacer(Modifier.weight(1f))
+            }
         }
 
-        item(key = "currency-valuation") {
-            CurrencyValuationCard(
-                totals = report.currencyTotals,
-                defaultCurrency = report.defaultCurrency,
-            )
+        if (report.topValuedItems.isNotEmpty()) {
+            item(key = "top-heading") { SectionHeading("Highest value") }
+            items(report.topValuedItems, key = { "top-${it.itemId}" }) { item -> TopItem(item) { onItemClick(item.itemId) } }
         }
 
-        item(key = "pricing-tiers") {
-            PricingStructureCard(
-                tiers = report.priceTiers,
-                totalItems = report.totalItems,
-                topItems = report.topValuedItems,
-                onItemClick = onItemClick,
-            )
+        item(key = "more-heading") { SectionHeading("More figures") }
+        item(key = "counts") {
+            Panel {
+                FigureRow("Units", report.totalUnits.toString())
+                FigureRow("Items with a price", report.pricedItems.toString())
+                FigureRow("Items without a price", report.unpricedItems.toString())
+                FigureRow("Archived items", report.archivedItems.toString())
+                report.currencyTotals.forEach { FigureRow("Priced in ${it.currency}", "${itemCount(it.itemCount)} · ${unitCount(it.unitCount)}") }
+            }
         }
-
-        item(key = "locations-breakdown") {
-            LocationsBreakdownCard(
-                rows = report.locationSummaries,
-                defaultCurrency = report.defaultCurrency,
-                onLocationClick = onLocationClick,
-            )
+        item(key = "price-ranges") { PriceRanges(report.priceTiers, report.totalItems) }
+        if (report.locationSummaries.isNotEmpty()) {
+            item(key = "all-locations") { LocationList(report.locationSummaries, report.defaultCurrency, onLocationClick) }
         }
     }
 }
 
 @Composable
-private fun AssetAccountsCard(
-    report: InventoryReport,
-    onAddItemClick: () -> Unit,
-    onBrowseItemsClick: () -> Unit,
+private fun SearchButton(onClick: () -> Unit) = Surface(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search items" },
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    border = BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface),
 ) {
-    ReportCard(title = "Asset Overview") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MetricTile("Items", report.totalItems.toString(), Modifier.weight(1f))
-            MetricTile("Units", report.totalUnits.toString(), Modifier.weight(1f))
-            MetricTile("Locations", report.totalLocations.toString(), Modifier.weight(1f))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MetricTile("Priced", report.pricedItems.toString(), Modifier.weight(1f))
-            MetricTile("Unpriced", report.unpricedItems.toString(), Modifier.weight(1f))
-            MetricTile("Archived", report.archivedItems.toString(), Modifier.weight(1f))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(onClick = onAddItemClick, modifier = Modifier.weight(1f)) {
-                Text("Add item")
-            }
-            OutlinedButton(onClick = onBrowseItemsClick, modifier = Modifier.weight(1f)) {
-                Text("Browse items")
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        modifier = modifier,
+    Row(
+        Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Icon(Icons.Rounded.Search, contentDescription = null)
+        Text("Where did I put…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** The default currency is shown large. Other currencies get their own line, because amounts in different currencies cannot be added. */
+@Composable
+private fun ValueCard(report: InventoryReport) = BluePanel(shape = MaterialTheme.shapes.large, padding = 18.dp) {
+    val main = report.currencyTotals.find { it.currency == report.defaultCurrency }?.totalValueCents ?: 0L
+    val amount = formatMoney(main, report.defaultCurrency, wholeUnits = true)
+
+    Text("Total value", style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FitText(amount, Modifier.weight(1f, fill = false).alignByBaseline(), MaterialTheme.typography.displaySmall)
+        Text(report.defaultCurrency, Modifier.alignByBaseline(), style = MonoTag.copy(fontSize = 13.sp))
+    }
+    report.currencyTotals.filter { it.currency != report.defaultCurrency }.forEach {
+        Text("+ ${formatMoney(it.totalValueCents, it.currency, wholeUnits = true)} ${it.currency}", style = MaterialTheme.typography.bodyMedium)
+    }
+    if (report.currencyTotals.isEmpty()) {
+        Text("Add purchase prices to track inventory value.", style = MaterialTheme.typography.bodyMedium)
+    }
+    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = LocalContentColor.current.copy(alpha = 0.35f))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Count(report.totalItems, "item", "items", Modifier.weight(1f))
+        Count(report.totalLocations, "location", "locations", Modifier.weight(1f))
+        Count(report.totalLabels, "label", "labels", Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun CurrencyValuationCard(
-    totals: List<CurrencyTotal>,
-    defaultCurrency: String,
-) {
-    ReportCard(title = "Valuation by Currency") {
-        if (totals.isEmpty()) {
-            Text(
-                "No priced items yet. Add purchase prices to track inventory value (default: $defaultCurrency).",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            totals.forEachIndexed { index, row ->
-                if (index > 0) HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = if (row.currency == defaultCurrency) "${row.currency} (Default)" else row.currency,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = "${row.itemCount} ${if (row.itemCount == 1) "item" else "items"} · ${row.unitCount} ${if (row.unitCount == 1) "unit" else "units"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = formatMoney(row.totalValueCents, row.currency),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+private fun Count(value: Int, one: String, many: String, modifier: Modifier) =
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        FitText(value.toString(), style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, lineHeight = 26.sp))
+        FitText(if (value == 1) one else many, style = MaterialTheme.typography.labelMedium)
+    }
+
+@Composable
+private fun LocationTile(row: LocationReportRow, defaultCurrency: String, modifier: Modifier, onClick: () -> Unit) =
+    Surface(onClick, modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(6.dp).background(MaterialTheme.colorScheme.tertiaryContainer))
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Text(row.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                MutedText(listOf(itemCount(row.itemCount), amounts(row, defaultCurrency)).filter { it.isNotEmpty() }.joinToString(" · "))
             }
         }
     }
-}
 
 @Composable
-private fun PricingStructureCard(
-    tiers: List<PriceTierSummary>,
-    totalItems: Int,
-    topItems: List<TopValuedItem>,
-    onItemClick: (String) -> Unit,
-) {
-    ReportCard(title = "Pricing Structure") {
-        tiers.forEach { summary ->
-            val fraction = if (totalItems > 0) summary.itemCount.toFloat() / totalItems.toFloat() else 0f
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(summary.tier.label, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${summary.itemCount} ${if (summary.itemCount == 1) "item" else "items"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                )
-            }
-        }
-
-        if (topItems.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text("Highest Value Assets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            topItems.forEachIndexed { index, item ->
-                if (index > 0) HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onItemClick(item.itemId) }
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub = buildString {
-                            if (item.locationPath != null) append(item.locationPath)
-                            if (item.quantity > 1) {
-                                if (isNotEmpty()) append(" · ")
-                                append("×${item.quantity}")
-                            }
-                        }
-                        if (sub.isNotEmpty()) {
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Text(
-                        text = formatMoney(item.lineValueCents, item.currency),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Icon(
-                        Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocationsBreakdownCard(
-    rows: List<LocationReportRow>,
-    defaultCurrency: String,
-    onLocationClick: (String?) -> Unit,
-) {
-    ReportCard(title = "Locations Breakdown") {
-        if (rows.isEmpty()) {
-            Text(
-                "No locations assigned yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            rows.forEachIndexed { index, row ->
-                if (index > 0) HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = row.locationId != null) { onLocationClick(row.locationId) }
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = row.displayPath,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${row.itemCount} ${if (row.itemCount == 1) "item" else "items"} · ${row.unitCount} ${if (row.unitCount == 1) "unit" else "units"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (row.totalsByCurrency.isNotEmpty()) {
-                        val formatted = row.totalsByCurrency.entries
-                            .sortedByDescending { it.key == defaultCurrency }
-                            .joinToString(" · ") { (curr, cents) -> formatMoney(cents, curr) }
-                        Text(
-                            text = formatted,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    if (row.locationId != null) {
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReportCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+private fun TopItem(item: TopValuedItem, onClick: () -> Unit) {
+    val price = formatMoney(item.lineValueCents, item.currency)
+    Surface(onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+            Column(Modifier.weight(1f)) {
+                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val sub = listOfNotNull(item.locationPath, "×${item.quantity}".takeIf { item.quantity > 1 }).joinToString(" · ")
+                if (sub.isNotEmpty()) MutedText(sub, maxLines = 1)
+                if (isLargeText()) FitText(price, style = MaterialTheme.typography.titleMedium)
+            }
+            if (!isLargeText()) Text(price, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
+
+@Composable
+private fun FigureRow(name: String, value: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    Text(value, style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+private fun PriceRanges(tiers: List<PriceTierSummary>, totalItems: Int) = Panel {
+    Text("Price ranges", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    tiers.forEach { tier ->
+        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FigureRow(tier.tier.label, itemCount(tier.itemCount))
+            LinearProgressIndicator(
+                progress = { if (totalItems > 0) tier.itemCount.toFloat() / totalItems else 0f },
+                // The count beside the name says the same.
+                modifier = Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics {},
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocationList(rows: List<LocationReportRow>, defaultCurrency: String, onLocationClick: (String?) -> Unit) = Panel {
+    Text("Items and value by location", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    Column {
+        rows.forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = row.locationId != null, role = Role.Button) { onLocationClick(row.locationId) }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 8.dp),
+            ) {
+                Text(row.displayPath, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                MutedText(listOf(itemCount(row.itemCount), unitCount(row.unitCount), amounts(row, defaultCurrency)).filter { it.isNotEmpty() }.joinToString(" · "))
+            }
+        }
+    }
+}
+
+private fun itemCount(count: Int) = "$count ${if (count == 1) "item" else "items"}"
+
+private fun unitCount(count: Int) = "$count ${if (count == 1) "unit" else "units"}"
+
+private fun amounts(row: LocationReportRow, defaultCurrency: String) = row.totalsByCurrency.entries
+    .sortedByDescending { it.key == defaultCurrency }
+    .joinToString(" · ") { (currency, cents) -> formatMoney(cents, currency, wholeUnits = true) }

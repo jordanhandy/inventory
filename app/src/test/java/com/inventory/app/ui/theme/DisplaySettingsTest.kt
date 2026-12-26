@@ -2,6 +2,7 @@ package com.inventory.app.ui.theme
 
 import android.app.Application
 import android.app.UiModeManager
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,5 +43,16 @@ class DisplaySettingsTest {
         assertTrue(DisplaySettings(context).wallpaperColors)
         DisplaySettings(context).wallpaperColors = false
         assertFalse(DisplaySettings(context).wallpaperColors)
+    }
+
+    @Test
+    fun `screens that show the display mode are told when it changes`() {
+        val settings = DisplaySettings(context)
+        val read = mutableSetOf<Any>()
+        val changed = mutableSetOf<Any>()
+        Snapshot.observe(readObserver = { read += it }) { settings.mode }
+        Snapshot.observe(writeObserver = { changed += it }) { settings.mode = DisplayMode.LIGHT }
+        assertTrue(read.intersect(changed).isNotEmpty())
+        assertEquals(DisplayMode.LIGHT, settings.mode)
     }
 }
