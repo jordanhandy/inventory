@@ -19,6 +19,8 @@ import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.SearchField
 import com.inventory.app.model.ThumbnailGenerator
 import com.inventory.app.model.formatMoney
+import com.inventory.app.ui.common.ItemGrouping
+import com.inventory.app.ui.common.ItemSort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +58,8 @@ data class ItemsUiState(
     val selectedLocationId: String? = null,
     val selectedLabelId: String? = null,
     val showArchived: Boolean = false,
+    val sort: ItemSort = ItemSort.NAME_ASC,
+    val grouping: ItemGrouping = ItemGrouping.LOCATION,
     val defaultCurrency: String = CurrencySettingsStore.DEFAULT_CURRENCY,
     /** Selection was started with the Select button, so it stays on without a selected item. */
     val selecting: Boolean = false,
@@ -280,6 +284,14 @@ class ItemsViewModel(
     fun onShowArchivedChange(showArchived: Boolean) {
         filterFlow.update { it.copy(showArchived = showArchived) }
         _uiState.update { it.copy(showArchived = showArchived) }
+    }
+
+    fun onSortChange(sort: ItemSort) {
+        _uiState.update { it.copy(sort = sort) }
+    }
+
+    fun onGroupingChange(grouping: ItemGrouping) {
+        _uiState.update { it.copy(grouping = grouping) }
     }
 
     fun clearFilters() {

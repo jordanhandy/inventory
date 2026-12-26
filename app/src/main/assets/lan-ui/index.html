@@ -244,6 +244,23 @@
               <span>Show archived</span>
             </label>
 
+            <select id="items-sort" class="toolbar-select" aria-label="Sort items">
+              <option value="name_asc">Sort: Name (A–Z)</option>
+              <option value="name_desc">Sort: Name (Z–A)</option>
+              <option value="price_desc">Sort: Price (high–low)</option>
+              <option value="price_asc">Sort: Price (low–high)</option>
+              <option value="updated_desc">Sort: Recently updated</option>
+              <option value="created_desc">Sort: Newest added</option>
+              <option value="quantity_desc">Sort: Quantity (high–low)</option>
+            </select>
+
+            <select id="items-group" class="toolbar-select" aria-label="Group items">
+              <option value="none">Group: None</option>
+              <option value="location">Group: Location</option>
+              <option value="label">Group: Label</option>
+              <option value="manufacturer">Group: Manufacturer</option>
+            </select>
+
             <button id="clear-filters-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear filters</button>
           </div>
 

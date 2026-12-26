@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.LabelOff
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -105,11 +106,14 @@ import com.inventory.app.ui.common.Button
 import com.inventory.app.ui.common.Chip
 import com.inventory.app.ui.common.HeaderButton
 import com.inventory.app.ui.common.ItemGroup
+import com.inventory.app.ui.common.ItemGrouping
+import com.inventory.app.ui.common.ItemSort
 import com.inventory.app.ui.common.MutedText
 import com.inventory.app.ui.common.PageBar
-import com.inventory.app.ui.common.groupByLocation
+import com.inventory.app.ui.common.groupItems
 import com.inventory.app.ui.common.isLargeText
 import com.inventory.app.ui.common.keepTouchesInside
+import com.inventory.app.ui.common.sortItems
 import com.inventory.app.ui.theme.MonoTag
 import java.io.File
 
@@ -131,6 +135,8 @@ fun ItemsScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showLocationFilter by remember { mutableStateOf(false) }
     var showLabelFilter by remember { mutableStateOf(false) }
+    var showSortPicker by remember { mutableStateOf(false) }
+    var showGroupPicker by remember { mutableStateOf(false) }
     var showSearchFields by remember { mutableStateOf(false) }
 
     val searchFocus = remember { FocusRequester() }
@@ -243,6 +249,20 @@ fun ItemsScreen(
                 Chip(location?.name ?: "Location", state.selectedLocationId != null, { showLocationFilter = true }, Modifier.widthIn(max = 220.dp), menu = true)
                 Chip(label?.name ?: "Label", state.selectedLabelId != null, { showLabelFilter = true }, Modifier.widthIn(max = 220.dp), menu = true)
                 Chip("Archived", state.showArchived, { viewModel.onShowArchivedChange(!state.showArchived) })
+                Chip(
+                    if (state.sort == ItemSort.NAME_ASC) "Sort" else state.sort.label,
+                    state.sort != ItemSort.NAME_ASC,
+                    { showSortPicker = true },
+                    Modifier.widthIn(max = 220.dp),
+                    menu = true,
+                )
+                Chip(
+                    if (state.grouping == ItemGrouping.LOCATION) "Group" else "Group: ${state.grouping.label}",
+                    state.grouping != ItemGrouping.LOCATION,
+                    { showGroupPicker = true },
+                    Modifier.widthIn(max = 220.dp),
+                    menu = true,
+                )
             }
 
             when {
@@ -265,11 +285,14 @@ fun ItemsScreen(
                     )
                 }
                 else -> {
-                    // A search keeps the best match first, so it has no headings.
+                    // A search keeps best match first without headings unless the user chose a sort or grouping.
                     val searching = state.searchQuery.isNotBlank()
                     val paths = remember(state.locations) { LocationPathIndex(state.locations) }
-                    val groups = remember(state.items, state.locations, searching) {
-                        if (searching) listOf(ItemGroup(null, "", state.items)) else groupByLocation(state.items, state.locations)
+                    val effectiveGrouping = if (searching) ItemGrouping.NONE else state.grouping
+                    val showHeadings = effectiveGrouping != ItemGrouping.NONE
+                    val groups = remember(state.items, state.locations, state.sort, effectiveGrouping, searching) {
+                        val ordered = if (searching && state.sort == ItemSort.NAME_ASC) state.items else sortItems(state.items, state.sort)
+                        groupItems(ordered, state.locations, effectiveGrouping)
                     }
                     LazyColumn(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
@@ -277,11 +300,11 @@ fun ItemsScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         groups.forEach { group ->
-                            if (!searching) item(key = "heading-${group.locationId}") { GroupHeading(group.path) }
+                            if (showHeadings) item(key = "heading-${effectiveGrouping.name}-${group.locationId}") { GroupHeading(group.path) }
                             items(group.items, key = { it.item.id }) { detail ->
                                 ItemCard(
                                     detail = detail,
-                                    locationPath = if (searching) detail.item.locationId?.let(paths::displayPath) else null,
+                                    locationPath = if (effectiveGrouping != ItemGrouping.LOCATION) detail.item.locationId?.let(paths::displayPath) else null,
                                     blobStore = viewModel.blobStore,
                                     selected = detail.item.id in state.selectedItemIds,
                                     selectionMode = state.isSelectionMode,
@@ -368,6 +391,34 @@ fun ItemsScreen(
                 viewModel.bulkRemoveLabel(labelId)
             },
             onDismiss = { showRemoveLabelDialog = false },
+        )
+    }
+
+    if (showSortPicker) {
+        OptionPickerDialog(
+            title = "Sort by",
+            options = ItemSort.entries,
+            selected = state.sort,
+            labelOf = { it.label },
+            onSelect = {
+                showSortPicker = false
+                viewModel.onSortChange(it)
+            },
+            onDismiss = { showSortPicker = false },
+        )
+    }
+
+    if (showGroupPicker) {
+        OptionPickerDialog(
+            title = "Group by",
+            options = ItemGrouping.entries,
+            selected = state.grouping,
+            labelOf = { it.label },
+            onSelect = {
+                showGroupPicker = false
+                viewModel.onGroupingChange(it)
+            },
+            onDismiss = { showGroupPicker = false },
         )
     }
 
@@ -811,6 +862,43 @@ private fun LabelPickerDialog(
                                 )
                                 Text(label.name)
                             }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun <T> OptionPickerDialog(
+    title: String,
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { option ->
+                    val active = option == selected
+                    TextButton(
+                        onClick = { onSelect(option) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(labelOf(option))
+                            if (active) Icon(Icons.Rounded.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
