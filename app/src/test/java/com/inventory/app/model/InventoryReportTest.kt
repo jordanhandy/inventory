@@ -96,4 +96,14 @@ class InventoryReportTest {
         assertEquals(5, unassigned.unitCount)
         assertTrue(unassigned.totalsByCurrency.isEmpty())
     }
+
+    @Test
+    fun `a location is top level without a parent or when the parent is gone`() {
+        val garage = loc("garage", "Garage")
+        val shelf = loc("shelf", "Shelf", parentId = "garage")
+        val attic = loc("attic", "Attic", parentId = "gone")
+        val locations = listOf(garage, shelf, attic)
+        val report = buildInventoryReport(locations.map { detail(it.id, it.name, location = it) }, locations, emptyList())
+        assertEquals(mapOf("garage" to true, "shelf" to false, "attic" to true), report.locationSummaries.associate { it.locationId to it.isTopLevel })
+    }
 }
