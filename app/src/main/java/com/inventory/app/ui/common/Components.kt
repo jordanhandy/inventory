@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -76,7 +77,7 @@ fun FilledTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enable
 
 /** The white button beside a page title. */
 @Composable
-fun HeaderButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+fun HeaderButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, maxLines: Int = 1) =
     MaterialOutlinedButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 44.dp),
@@ -87,8 +88,8 @@ fun HeaderButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-    ) { Text(text, maxLines = 1) }
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+    ) { Text(text, textAlign = TextAlign.Center, maxLines = maxLines) }
 
 /** The yellow button that adds something. */
 @Composable

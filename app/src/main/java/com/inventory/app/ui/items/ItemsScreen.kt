@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.LabelOff
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
@@ -507,14 +506,20 @@ private fun ItemCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val labels = detail.labels.take(2).joinToString { it.name } + if (detail.labels.size > 2) " +${detail.labels.size - 2}" else ""
-                MutedText(
-                    listOfNotNull(
-                        labels.takeIf { it.isNotEmpty() },
-                        "Qty ${item.quantity}",
-                        item.purchasePriceCents?.let { ItemsViewModel.formatCurrency(it, item.currency) },
-                    ).joinToString(" · "),
-                    maxLines = 2,
-                )
+                val figures = listOfNotNull(
+                    "Qty ${item.quantity}",
+                    item.purchasePriceCents?.let { ItemsViewModel.formatCurrency(it, item.currency) },
+                ).joinToString(" · ")
+                // The labels give way, so long names never cut the price.
+                if (labels.isNotEmpty() && !isLargeText()) {
+                    Row {
+                        MutedText(labels, Modifier.weight(1f, fill = false), maxLines = 1)
+                        MutedText(" · $figures")
+                    }
+                } else {
+                    if (labels.isNotEmpty()) MutedText(labels, maxLines = 1)
+                    MutedText(figures)
+                }
                 if (detail.attachments.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AttachFile, contentDescription = "Attachments", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))

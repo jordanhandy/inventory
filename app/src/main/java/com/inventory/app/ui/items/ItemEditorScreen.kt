@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -190,13 +192,19 @@ fun ItemEditorScreen(
         }
     }
 
+    // On a low screen the keyboard and a fixed bar would leave no room for the form.
+    val barInList = LocalConfiguration.current.screenHeightDp < 480
+    val saveBar = @Composable { modifier: Modifier ->
+        SaveBar(isSaving, onSave = { save(addAnother = false) }, onSaveAndAdd = { save(addAnother = true) }.takeIf { isNew }, modifier)
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             PageBar(if (isNew) "New item" else "Edit item", onCancel)
         },
         bottomBar = {
-            if (!isLoading && !loadFailed) SaveBar(isSaving, onSave = { save(addAnother = false) }, onSaveAndAdd = { save(addAnother = true) }.takeIf { isNew })
+            if (!isLoading && !loadFailed && !barInList) saveBar(Modifier.imePadding().padding(horizontal = 20.dp, vertical = 10.dp))
         },
     ) { innerPadding ->
         when {
@@ -231,7 +239,9 @@ fun ItemEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .imePadding(),
                 ) {
                     if (isNew) {
                         item(key = "files") {
@@ -506,6 +516,7 @@ fun ItemEditorScreen(
                             }
                         }
                     }
+                    if (barInList) item(key = "save") { saveBar(Modifier.padding(top = 6.dp)) }
                 }
             }
         }
@@ -601,11 +612,9 @@ private fun FieldPair(first: @Composable (Modifier) -> Unit, second: @Composable
 
 /** [onSaveAndAdd] is null when an existing item is edited. */
 @Composable
-private fun SaveBar(isSaving: Boolean, onSave: () -> Unit, onSaveAndAdd: (() -> Unit)?) = Row(
-    modifier = Modifier
+private fun SaveBar(isSaving: Boolean, onSave: () -> Unit, onSaveAndAdd: (() -> Unit)?, modifier: Modifier) = Row(
+    modifier = modifier
         .fillMaxWidth()
-        .imePadding()
-        .padding(horizontal = 20.dp, vertical = 10.dp)
         .height(IntrinsicSize.Min),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {

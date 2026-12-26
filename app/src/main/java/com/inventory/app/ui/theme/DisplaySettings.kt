@@ -20,10 +20,13 @@ class DisplaySettings(context: Context) {
     private val prefs = context.getSharedPreferences("display", Context.MODE_PRIVATE)
     private val system = context.getSystemService(UiModeManager::class.java)
 
+    private var chosenMode by mutableStateOf(DisplayMode.entries.find { it.name == prefs.getString("mode", null) } ?: DisplayMode.SYSTEM)
+
     var mode: DisplayMode
-        get() = DisplayMode.entries.find { it.name == prefs.getString("mode", null) } ?: DisplayMode.SYSTEM
+        get() = chosenMode
         set(value) {
             prefs.edit().putString("mode", value.name).apply()
+            chosenMode = value
             system.setApplicationNightMode(value.nightMode)
         }
 

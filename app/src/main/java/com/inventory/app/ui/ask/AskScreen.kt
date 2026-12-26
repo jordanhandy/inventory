@@ -27,12 +27,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
@@ -275,7 +273,7 @@ private fun ProviderIcon(status: ProviderStatus?) = Icon(
 @Composable
 private fun Examples(enabled: Boolean, onPick: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        EXAMPLES.forEach { example -> HeaderButton(example, { onPick(example) }, Modifier.fillMaxWidth(), enabled) }
+        EXAMPLES.forEach { example -> HeaderButton(example, { onPick(example) }, Modifier.fillMaxWidth(), enabled, maxLines = Int.MAX_VALUE) }
     }
 }
 

@@ -36,7 +36,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -192,6 +191,7 @@ private fun HomeReport(
                 FigureRow("Items with a price", report.pricedItems.toString())
                 FigureRow("Items without a price", report.unpricedItems.toString())
                 FigureRow("Archived items", report.archivedItems.toString())
+                report.currencyTotals.forEach { FigureRow("Priced in ${it.currency}", "${itemCount(it.itemCount)} · ${unitCount(it.unitCount)}") }
             }
         }
         item(key = "price-ranges") { PriceRanges(report.priceTiers, report.totalItems) }
@@ -319,14 +319,15 @@ private fun LocationList(rows: List<LocationReportRow>, defaultCurrency: String,
                     .padding(vertical = 8.dp),
             ) {
                 Text(row.displayPath, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                val units = "${row.unitCount} ${if (row.unitCount == 1) "unit" else "units"}"
-                MutedText(listOf(itemCount(row.itemCount), units, amounts(row, defaultCurrency)).filter { it.isNotEmpty() }.joinToString(" · "))
+                MutedText(listOf(itemCount(row.itemCount), unitCount(row.unitCount), amounts(row, defaultCurrency)).filter { it.isNotEmpty() }.joinToString(" · "))
             }
         }
     }
 }
 
 private fun itemCount(count: Int) = "$count ${if (count == 1) "item" else "items"}"
+
+private fun unitCount(count: Int) = "$count ${if (count == 1) "unit" else "units"}"
 
 private fun amounts(row: LocationReportRow, defaultCurrency: String) = row.totalsByCurrency.entries
     .sortedByDescending { it.key == defaultCurrency }
