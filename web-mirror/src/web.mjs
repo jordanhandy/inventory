@@ -9,7 +9,7 @@ const MAX_WAITING_LOGINS = 1_000; // Only limits the memory for them.
 const COOKIE = 'mirror_session';
 
 const PAGE_HEADERS = {
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; " +
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; " +
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
@@ -43,6 +43,12 @@ export function createWeb({ store, viewPassword, loginDelayMs = 1_000, now = Dat
     '/styles.css': page('styles.css', 'text/css; charset=utf-8'),
     '/favicon.svg': page('favicon.svg', 'image/svg+xml'),
     '/favicon.ico': page('favicon.ico', 'image/x-icon'),
+    '/fonts/BricolageGrotesque-SemiBold.woff2': page('fonts/BricolageGrotesque-SemiBold.woff2', 'font/woff2'),
+    '/fonts/BricolageGrotesque-Bold.woff2': page('fonts/BricolageGrotesque-Bold.woff2', 'font/woff2'),
+    '/fonts/IBMPlexSans-Regular.woff2': page('fonts/IBMPlexSans-Regular.woff2', 'font/woff2'),
+    '/fonts/IBMPlexSans-Medium.woff2': page('fonts/IBMPlexSans-Medium.woff2', 'font/woff2'),
+    '/fonts/IBMPlexSans-SemiBold.woff2': page('fonts/IBMPlexSans-SemiBold.woff2', 'font/woff2'),
+    '/fonts/IBMPlexMono-SemiBold.woff2': page('fonts/IBMPlexMono-SemiBold.woff2', 'font/woff2'),
   };
   const sessions = new Map();
   let waiting = 0;

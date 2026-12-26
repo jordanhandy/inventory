@@ -84,7 +84,7 @@
     defaultCurrency: 'USD',
     viewMode: readStorage(localStorage, VIEW_MODE_KEY) === 'grid' ? 'grid' : 'table',
     searchFields: savedSearchFields(),
-    sidebarCollapsed: false,
+    previewItemId: null,
     expandedLocIds: new Set(),
     expandedManagerLocIds: new Set(),
 
@@ -388,13 +388,14 @@
     selectEl.value = code;
   }
 
-  function formatMoney(cents, currency) {
+  function formatMoney(cents, currency, wholeUnits = false) {
     const code = (currency || state.defaultCurrency || 'USD').toUpperCase();
     const amount = cents / 100;
+    const digits = wholeUnits ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {};
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(amount);
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: code, ...digits }).format(amount);
     } catch {
-      return amount.toFixed(2) + ' ' + code;
+      return amount.toFixed(wholeUnits ? 0 : 2) + ' ' + code;
     }
   }
 
@@ -520,7 +521,7 @@
     state.activeView = next;
 
     const titleMap = {
-      home: 'Home & Reporting',
+      home: 'Home',
       items: 'Items',
       locations: 'Locations',
       labels: 'Labels',
@@ -541,8 +542,7 @@
       else btn.removeAttribute('aria-current');
     }
 
-    const nav = $('primary-nav');
-    nav.classList.remove('is-open');
+    $('nav-menu').classList.remove('is-open');
     $('mobile-nav-btn').setAttribute('aria-expanded', 'false');
 
     if (loadData) {
@@ -664,60 +664,64 @@
       }
     }
 
-    // 1. Asset Overview
-    const kpiCard = h('section', { className: 'card-surface section-card' },
-      h('h2', {}, 'Asset Overview'),
-      h('dl', { className: 'stat-grid' },
-        h('div', { className: 'stat-tile' }, h('dt', {}, 'Items'), h('dd', { className: 'tabular' }, String(active.length))),
-        h('div', { className: 'stat-tile' }, h('dt', {}, 'Units'), h('dd', { className: 'tabular' }, String(totalUnits))),
-        h('div', { className: 'stat-tile' }, h('dt', {}, 'Priced'), h('dd', { className: 'tabular' }, String(pricedCount))),
-        h('div', { className: 'stat-tile' }, h('dt', {}, 'Unpriced'), h('dd', { className: 'tabular' }, String(unpricedCount))),
-        h('div', { className: 'stat-tile' }, h('dt', {}, 'Locations'), h('dd', { className: 'tabular' }, String(state.locations.length))),
-        h('div', { className: 'stat-tile' }, h('dt', {}, 'Archived'), h('dd', { className: 'tabular' }, String(archivedCount))),
-      ),
-    );
-    root.appendChild(kpiCard);
+    const byValue = (a, b) => b.lineValue - a.lineValue;
+    const card = (title, ...content) => h('section', { className: 'card-surface section-card' }, h('h2', {}, title), ...content);
+    const bars = (rows) => {
+      const most = Math.max(1, ...rows.map((row) => row.size));
+      return h('ul', { className: 'home-list' }, rows.map((row) => h('li', {},
+        h('div', { className: 'home-row' }, h('span', {}, row.label), h('strong', { className: 'tabular' }, row.text)),
+        h('div', { className: 'bar', 'aria-hidden': 'true' }, h('div', { style: { width: (row.size / most) * 100 + '%' } })),
+      )));
+    };
 
-    // 2. Valuation by Currency
+    // 1. Value per currency, items, locations. Amounts in different currencies are never added.
     const currencies = [...currencyMap.values()].sort((a, b) => {
       if (a.currency === state.defaultCurrency) return -1;
       if (b.currency === state.defaultCurrency) return 1;
       return b.total - a.total;
     });
-    const valList = currencies.length
-      ? h('ul', { className: 'home-list' }, ...currencies.map((c) => h('li', { className: 'home-row' },
-        h('span', {}, c.currency === state.defaultCurrency ? `${c.currency} (Default)` : c.currency,
-          h('small', { className: 'meta-text' }, ` · ${c.items} items · ${c.units} units`)),
-        h('strong', { className: 'tabular' }, formatMoney(c.total, c.currency)),
-      )))
-      : h('p', { className: 'meta-text' }, `No priced items yet (default currency: ${state.defaultCurrency}).`);
-    root.appendChild(h('section', { className: 'card-surface section-card' }, h('h2', {}, 'Valuation by Currency'), valList));
+    if (!currencies.length) currencies.push({ currency: state.defaultCurrency, total: 0, items: 0, units: 0 });
+    const figure = (value, label, detail) => h('div', { className: 'figure-card' },
+      h('dt', {}, label, detail ? h('span', {}, detail) : null),
+      h('dd', { className: 'tabular' }, value),
+    );
+    root.appendChild(h('dl', { className: 'figure-cards' },
+      currencies.map((c) => figure(formatMoney(c.total, c.currency, true), 'Value, ' + c.currency, `${c.items} items · ${c.units} units`)),
+      figure(String(active.length), 'Items'),
+      figure(String(state.locations.length), 'Locations'),
+    ));
 
-    // 3. Pricing Structure & Top Assets
-    const tierEls = tiers.map((t) => {
-      const pct = active.length ? Math.round((t.count / active.length) * 100) : 0;
-      return h('div', { className: 'tier-row' },
-        h('div', { className: 'home-row' }, h('span', {}, t.label), h('span', { className: 'meta-text tabular' }, `${t.count} items`)),
-        h('progress', { value: pct, max: 100, className: 'tier-bar' }),
-      );
-    });
-    const topItems = topCandidates.sort((a, b) => b.lineValue - a.lineValue).slice(0, 8);
-    const topList = topItems.length
-      ? [
-        h('h3', { style: 'margin-top: 14px; font-size: 0.95rem;' }, 'Highest Value Assets'),
-        h('ul', { className: 'home-list' }, ...topItems.map(({ item, lineValue, currency, locationPath }) => {
-          const btn = h('button', { type: 'button', className: 'link-btn' }, item.name);
-          btn.addEventListener('click', () => openItemDrawer(item.id));
-          return h('li', { className: 'home-row' },
-            h('span', {}, btn, locationPath ? h('small', { className: 'meta-text' }, ' · ' + locationPath) : null),
-            h('strong', { className: 'tabular' }, formatMoney(lineValue, currency)),
+    // 2. Bars and highest value
+    const topLevel = state.locations
+      .filter((loc) => !locById.has(loc.parentId))
+      .map((loc) => ({ label: loc.name, size: locAcc.get(loc.id)?.totals[state.defaultCurrency] || 0 }))
+      .filter((row) => row.size > 0)
+      .sort((a, b) => b.size - a.size)
+      .map((row) => ({ ...row, text: formatMoney(row.size, state.defaultCurrency, true) }));
+    const topItems = topCandidates.sort(byValue).slice(0, 8);
+    root.appendChild(h('div', { className: 'home-grid' },
+      card(`Value by location (${state.defaultCurrency})`, topLevel.length
+        ? bars(topLevel)
+        : h('p', { className: 'meta-text' }, `No priced items in ${state.defaultCurrency}.`)),
+      card('Items by price', bars(tiers.map((t) => ({ label: t.label, size: t.count, text: String(t.count) })))),
+      card('Highest value', topItems.length
+        ? h('ul', { className: 'home-list is-lined' }, topItems.map(({ item, lineValue, currency, locationPath }) => {
+          const btn = h('button', { type: 'button', className: 'link-btn' },
+            h('strong', {}, item.name),
+            locationPath ? h('span', { className: 'meta-text' }, locationPath) : null,
           );
-        })),
-      ]
-      : [];
-    root.appendChild(h('section', { className: 'card-surface section-card' }, h('h2', {}, 'Pricing Structure'), ...tierEls, ...topList));
+          btn.addEventListener('click', () => openItemDrawer(item.id));
+          return h('li', { className: 'home-row' }, btn, h('strong', { className: 'tabular' }, formatMoney(lineValue, currency)));
+        }))
+        : h('p', { className: 'meta-text' }, 'No priced items yet.')),
+    ));
 
-    // 4. Locations Breakdown
+    // 3. The remaining figures and every location
+    const tile = (label, value) => h('div', { className: 'stat-tile' }, h('dt', {}, label), h('dd', { className: 'tabular' }, String(value)));
+    root.appendChild(card('More figures', h('dl', { className: 'stat-grid' },
+      tile('Units', totalUnits), tile('Priced', pricedCount), tile('Unpriced', unpricedCount), tile('Archived', archivedCount),
+    )));
+
     const locRows = [];
     for (const loc of state.locations) {
       const acc = locAcc.get(loc.id);
@@ -731,26 +735,25 @@
       const sumB = Object.values(b.totals).reduce((s, n) => s + n, 0);
       return sumB - sumA || b.itemCount - a.itemCount || a.path.localeCompare(b.path);
     });
-    const locList = locRows.length
-      ? h('ul', { className: 'home-list' }, ...locRows.map((row) => {
-        const vals = Object.entries(row.totals).map(([c, v]) => formatMoney(v, c)).join(' · ');
-        const titleEl = row.id
-          ? (() => {
-            const btn = h('button', { type: 'button', className: 'link-btn' }, row.path);
-            btn.addEventListener('click', () => {
-              state.filters.locationId = row.id;
-              switchView('items');
-            });
-            return btn;
-          })()
-          : h('span', {}, row.path);
+    root.appendChild(card('Items and value by location', locRows.length
+      ? h('ul', { className: 'home-list is-lined' }, locRows.map((row) => {
+        const vals = Object.entries(row.totals).map(([c, v]) => formatMoney(v, c, true)).join(' · ');
+        const text = [h('strong', {}, row.path), h('span', { className: 'meta-text' }, `${row.itemCount} items · ${row.unitCount} units`)];
         return h('li', { className: 'home-row' },
-          h('span', {}, titleEl, h('small', { className: 'meta-text' }, ` · ${row.itemCount} items · ${row.unitCount} units`)),
+          row.id
+            ? h('button', {
+              type: 'button',
+              className: 'link-btn',
+              onClick: () => {
+                setFilters({ locationId: row.id });
+                switchView('items');
+              },
+            }, text)
+            : h('span', { className: 'link-btn' }, text),
           vals ? h('strong', { className: 'tabular' }, vals) : h('span', { className: 'meta-text' }, '—'),
         );
       }))
-      : h('p', { className: 'meta-text' }, 'No locations assigned yet.');
-    root.appendChild(h('section', { className: 'card-surface section-card' }, h('h2', {}, 'Locations Breakdown'), locList));
+      : h('p', { className: 'meta-text' }, 'No locations assigned yet.')));
   }
 
   async function bootstrap() {
@@ -758,8 +761,7 @@
       await api.getStats({ skipAuthRedirect: true });
       showAppShell();
       await loadReferenceData();
-      if (state.activeView === 'home') await refreshHomeReport();
-      else await refreshItems();
+      await refreshItems();
     } catch (err) {
       if (err && err.status === 401) {
         showPairScreen('');
@@ -788,7 +790,9 @@
 
   // ==================== ITEMS WORKSPACE ====================
 
+  /** Loads the list again. On Home it loads the report, which shows the same items. */
   async function refreshItems({ append = false } = {}) {
+    if (state.activeView === 'home') return refreshHomeReport();
     const reqSeq = ++state.itemsRequestSeq;
     const offset = append ? state.itemsOffset : 0;
     showAlert($('items-error'), '');
@@ -859,6 +863,15 @@
     );
   }
 
+  /** Sets the given filters, clears the others and updates every control. */
+  function setFilters(filters = {}) {
+    state.filters = { q: '', locationId: '', labelId: '', includeArchived: false, ...filters };
+    $('items-search').value = state.filters.q;
+    $('items-archived-toggle').checked = state.filters.includeArchived;
+    renderLocationSidebar();
+    renderLabelFilterBar();
+  }
+
   function isPhoto(att) {
     return att?.kind === 'PHOTO';
   }
@@ -877,8 +890,43 @@
       || null;
   }
 
+  function formatIsoDate(value) {
+    if (!value) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+    if (!m) return String(value);
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+      return String(value);
+    }
+    try {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(dt);
+    } catch (_) {
+      return String(value);
+    }
+  }
+
+  function locationFullPath(locationId) {
+    if (!locationId) return '';
+    const byId = new Map(state.locations.map((l) => [l.id, l]));
+    const parts = [];
+    const seen = new Set();
+    let cur = byId.get(locationId);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.push(cur.name);
+      cur = cur.parentId ? byId.get(cur.parentId) : null;
+    }
+    return parts.reverse().join(' › ');
+  }
+
   function renderLocationSidebar() {
     const container = $('location-filter-tree');
+    const menu = $('location-filter-menu');
+    const summary = $('location-filter-summary');
+    const activeLoc = state.locations.find((l) => l.id === state.filters.locationId);
+    summary.textContent = (activeLoc ? activeLoc.name : 'All locations') + ' ▾';
+    menu.classList.toggle('is-active', Boolean(activeLoc));
     clear(container);
 
     const allBtn = h('button', {
@@ -886,12 +934,13 @@
       className: 'tree-filter-btn' + (state.filters.locationId === '' ? ' is-active' : ''),
       onClick: () => {
         state.filters.locationId = '';
+        menu.open = false;
         renderLocationSidebar();
         refreshItems();
       },
     },
       icon('box'),
-      h('span', { className: 'tree-filter-name' }, 'All items'),
+      h('span', { className: 'tree-filter-name' }, 'All locations'),
     );
     container.appendChild(allBtn);
 
@@ -928,6 +977,7 @@
         className: 'tree-filter-btn' + (state.filters.locationId === loc.id ? ' is-active' : ''),
         onClick: () => {
           state.filters.locationId = loc.id;
+          menu.open = false;
           renderLocationSidebar();
           refreshItems();
         },
@@ -948,12 +998,17 @@
 
   function renderLabelFilterBar() {
     const bar = $('label-filter-bar');
+    const menu = $('label-filter-menu');
+    const summary = $('label-filter-summary');
+    const activeLabel = state.labels.find((l) => l.id === state.filters.labelId);
+    summary.textContent = (activeLabel ? activeLabel.name : 'Labels') + ' ▾';
+    menu.classList.toggle('is-active', Boolean(activeLabel));
     clear(bar);
     if (state.labels.length === 0) {
-      bar.hidden = true;
+      menu.hidden = true;
       return;
     }
-    bar.hidden = false;
+    menu.hidden = false;
     for (const label of state.labels) {
       const active = state.filters.labelId === label.id;
       bar.appendChild(h('button', {
@@ -962,6 +1017,7 @@
         'aria-pressed': active ? 'true' : 'false',
         onClick: () => {
           state.filters.labelId = active ? '' : label.id;
+          menu.open = false;
           renderLabelFilterBar();
           refreshItems();
         },
@@ -1030,6 +1086,80 @@
     return img;
   }
 
+  function openItemFromList(itemId) {
+    if (window.matchMedia('(max-width: 899px)').matches) {
+      openItemDrawer(itemId);
+      return;
+    }
+    state.previewItemId = itemId;
+    renderItems();
+  }
+
+  function renderItemPanel() {
+    const panel = $('item-panel');
+    const item = state.previewItemId
+      ? state.items.find((i) => i.id === state.previewItemId) || null
+      : null;
+    if (!item) {
+      state.previewItemId = null;
+      clear(panel);
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    clear(panel);
+
+    const locPath = locationFullPath(item.locationId) || item.location?.name || '';
+    const purchased = formatIsoDate(item.purchaseDate);
+    const warranty = formatIsoDate(item.warrantyExpiresAt);
+
+    panel.appendChild(h('div', { className: 'item-panel-header' },
+      h('h2', { className: 'item-panel-title' }, item.name),
+      h('button', {
+        type: 'button',
+        className: 'btn btn-icon btn-xs',
+        'aria-label': 'Close item details',
+        onClick: () => {
+          state.previewItemId = null;
+          renderItems();
+        },
+      }, icon('x')),
+    ));
+
+    if (primaryImageOf(item)) {
+      panel.appendChild(h('div', { className: 'item-panel-media' }, buildThumbNode(item, 'item-panel-photo')));
+    }
+
+    if (item.assetId) {
+      panel.appendChild(h('div', {}, h('span', { className: 'asset-tag' }, item.assetId)));
+    }
+
+    if (locPath) {
+      panel.appendChild(h('div', { className: 'item-panel-location' },
+        h('div', { className: 'item-panel-location-label' }, 'Location'),
+        h('div', { className: 'item-panel-location-path' }, locPath),
+      ));
+    }
+
+    const rows = [
+      ['Serial', item.serialNumber],
+      ['Purchased', purchased],
+      ['Warranty until', warranty],
+    ].filter(([, val]) => Boolean(val));
+    for (const [label, value] of rows) {
+      panel.appendChild(h('div', { className: 'item-panel-row' },
+        h('span', { className: 'item-panel-key' }, label),
+        h('span', { className: 'item-panel-val' }, value),
+      ));
+    }
+
+    panel.appendChild(h('button', {
+      type: 'button',
+      className: 'btn btn-secondary item-panel-edit',
+      onClick: () => openItemDrawer(item.id),
+    }, 'Edit item'));
+  }
+
   function renderItems() {
     const count = state.items.length;
     $('items-count-badge').textContent = state.hasMoreItems ? count + '+' : String(count);
@@ -1056,6 +1186,7 @@
         $('items-empty-title').textContent = 'No items yet';
         $('items-empty-text').textContent = 'Add your first item or import a Homebox CSV or ZIP backup.';
       }
+      renderItemPanel();
       return;
     }
 
@@ -1063,6 +1194,7 @@
     $('items-table-wrapper').hidden = !isTable;
     $('items-grid').hidden = isTable;
 
+    renderItemPanel();
     if (isTable) renderItemsTable();
     else renderItemsGrid();
   }
@@ -1072,33 +1204,40 @@
     clear(tbody);
     for (const item of state.items) {
       const selected = state.selectedItemIds.has(item.id);
+      const previewed = state.previewItemId === item.id;
       const subParts = [item.manufacturer, item.modelNumber].filter(Boolean);
-      const tr = h('tr', { className: selected ? 'is-selected' : '' },
+      const locPath = locationFullPath(item.locationId) || item.location?.name || '—';
+      const rowClass = [selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
+      const tr = h('tr', { className: rowClass },
         h('td', { className: 'col-check' },
-          h('input', {
-            type: 'checkbox',
-            checked: selected,
-            'aria-label': 'Select ' + item.name,
-            onChange: (e) => toggleSelectItem(item.id, e.target.checked),
-          }),
+          h('label', { className: 'check-hit' },
+            h('input', {
+              type: 'checkbox',
+              checked: selected,
+              'aria-label': 'Select ' + item.name,
+              onChange: (e) => toggleSelectItem(item.id, e.target.checked),
+            }),
+          ),
         ),
         h('td', { className: 'col-thumb' }, buildThumbNode(item, 'item-thumb')),
         h('th', { scope: 'row' },
           h('button', {
             type: 'button',
             className: 'item-name-btn',
-            onClick: () => openItemDrawer(item.id),
+            onClick: () => openItemFromList(item.id),
           }, item.name),
           item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
           subParts.length ? h('div', { className: 'item-subline' }, subParts.join(' · ')) : null,
         ),
-        h('td', { dataset: { label: 'Location' } }, item.location?.name || '—'),
+        h('td', { dataset: { label: 'Location' } }, locPath),
         h('td', { dataset: { label: 'Labels' } },
           (item.labels || []).length
             ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
             : '—',
         ),
-        h('td', { className: 'mono', dataset: { label: 'Asset ID' } }, item.assetId || '—'),
+        h('td', { dataset: { label: 'Asset ID' } },
+          item.assetId ? h('span', { className: 'asset-tag' }, item.assetId) : '—',
+        ),
         h('td', { className: 'col-num', dataset: { label: 'Qty' } }, String(item.quantity)),
         h('td', { className: 'col-num', dataset: { label: 'Price' } }, formatPrice(item.purchasePriceCents, item.currency)),
         h('td', { className: 'col-actions' },
@@ -1119,12 +1258,15 @@
     clear(grid);
     for (const item of state.items) {
       const selected = state.selectedItemIds.has(item.id);
-      const card = h('article', { className: 'item-card' + (selected ? ' is-selected' : '') },
+      const previewed = state.previewItemId === item.id;
+      const locPath = locationFullPath(item.locationId) || item.location?.name || 'No location';
+      const cardClass = ['item-card', selected ? 'is-selected' : '', previewed ? 'is-preview' : ''].filter(Boolean).join(' ');
+      const card = h('article', { className: cardClass },
         h('div', {
           className: 'item-card-media',
           onClick: (e) => {
             if (e.target.closest('input, label')) return;
-            openItemDrawer(item.id);
+            openItemFromList(item.id);
           },
         },
           buildThumbNode(item, ''),
@@ -1142,11 +1284,11 @@
             h('button', {
               type: 'button',
               className: 'item-name-btn',
-              onClick: () => openItemDrawer(item.id),
+              onClick: () => openItemFromList(item.id),
             }, item.name),
             item.archived ? h('span', { className: 'archived-badge' }, 'Archived') : null,
           ),
-          h('div', { className: 'meta-text' }, item.location?.name || 'No location'),
+          h('div', { className: 'meta-text' }, locPath),
           (item.labels || []).length
             ? h('div', { className: 'badge-list' }, item.labels.map(makeLabelBadge))
             : null,
@@ -2589,13 +2731,12 @@
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     }
     $('mobile-nav-btn').addEventListener('click', () => {
-      const nav = $('primary-nav');
-      const open = nav.classList.toggle('is-open');
+      const open = $('nav-menu').classList.toggle('is-open');
       $('mobile-nav-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     $('refresh-all-btn').addEventListener('click', async () => {
       await loadReferenceData();
-      if (state.activeView === 'items') await refreshItems();
+      if (['home', 'items'].includes(state.activeView)) await refreshItems();
       else if (state.activeView === 'ask') await refreshAsk();
       else if (state.activeView === 'backups') await refreshBackups();
       else if (state.activeView === 'sessions') await refreshSessionsAndStats();
@@ -2606,20 +2747,29 @@
       showPairScreen('');
     });
 
-    // Sidebar collapse/expand
-    const layout = document.querySelector('.items-layout');
-    $('toggle-sidebar-btn').addEventListener('click', () => {
-      state.sidebarCollapsed = true;
-      layout.classList.add('is-sidebar-collapsed');
-      $('toggle-sidebar-btn').setAttribute('aria-expanded', 'false');
-      $('expand-sidebar-btn').hidden = false;
-    });
-    $('expand-sidebar-btn').addEventListener('click', () => {
-      state.sidebarCollapsed = false;
-      layout.classList.remove('is-sidebar-collapsed');
-      $('toggle-sidebar-btn').setAttribute('aria-expanded', 'true');
-      $('expand-sidebar-btn').hidden = true;
-    });
+    // Shared close behavior for the three toolbar <details> menus
+    function bindFilterMenus(menuIds) {
+      const menus = menuIds.map((id) => $(id)).filter(Boolean);
+      document.addEventListener('click', (e) => {
+        const path = e.composedPath();
+        for (const menu of menus) {
+          if (menu.open && !path.includes(menu)) menu.open = false;
+        }
+      });
+      for (const menu of menus) {
+        menu.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          menu.open = false;
+          menu.querySelector('summary')?.focus();
+        });
+        menu.addEventListener('toggle', () => {
+          if (!menu.open) return;
+          for (const other of menus) {
+            if (other !== menu && other.open) other.open = false;
+          }
+        });
+      }
+    }
 
     // View mode toggle
     $('view-mode-table').addEventListener('click', () => {
@@ -2649,24 +2799,13 @@
       chooseSearchFields(STANDARD_FIELDS);
       $('search-fields').querySelector('summary').focus();
     });
-    document.addEventListener('click', (e) => {
-      if (!e.composedPath().includes($('search-fields'))) $('search-fields').open = false;
-    });
-    $('search-fields').addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      $('search-fields').open = false;
-      $('search-fields').querySelector('summary').focus();
-    });
+    bindFilterMenus(['location-filter-menu', 'label-filter-menu', 'search-fields']);
     $('items-archived-toggle').addEventListener('change', (e) => {
       state.filters.includeArchived = e.target.checked;
       refreshItems();
     });
     $('clear-filters-btn').addEventListener('click', () => {
-      state.filters = { q: '', locationId: '', labelId: '', includeArchived: false };
-      $('items-search').value = '';
-      $('items-archived-toggle').checked = false;
-      renderLocationSidebar();
-      renderLabelFilterBar();
+      setFilters();
       refreshItems();
     });
 
@@ -2810,7 +2949,13 @@
 
     // Home & currency settings
     $('home-add-item-btn')?.addEventListener('click', () => openItemDrawer(null));
-    $('home-browse-items-btn')?.addEventListener('click', () => switchView('items'));
+    $('home-search-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      setFilters({ q: $('home-search').value });
+      $('home-search').value = '';
+      switchView('items');
+      $('items-search').focus();
+    });
     $('settings-default-currency')?.addEventListener('change', async (e) => {
       try {
         const res = await api.setCurrencySettings(e.target.value);

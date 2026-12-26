@@ -103,263 +103,195 @@
 
   <!-- Authenticated Application Shell -->
   <div id="app-shell" class="app-shell" hidden>
-    <header class="topbar">
-      <div class="topbar-left">
-        <button id="mobile-nav-btn" type="button" class="btn btn-icon mobile-only" aria-label="Toggle navigation" aria-expanded="false" aria-controls="primary-nav">
+    <header class="app-nav">
+      <div class="app-nav-top">
+        <button id="mobile-nav-btn" type="button" class="btn btn-icon mobile-only" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-menu">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 6h16M4 12h16M4 18h16"/>
           </svg>
         </button>
-        <div class="brand-lockup">
-          <div class="brand-mark" aria-hidden="true">
-            <svg class="brand-icon" viewBox="0 0 256 256">
-              <path d="M112 24H220A12 12 0 0 1 232 36V60A12 12 0 0 1 220 72H112A40 40 0 0 0 72 112V144A40 40 0 0 0 112 184H220A12 12 0 0 1 232 196V220A12 12 0 0 1 220 232H112A88 88 0 0 1 24 144V112A88 88 0 0 1 112 24Z"/>
-              <path d="M148 92H196A12 12 0 0 1 208 104V152A12 12 0 0 1 196 164H148A12 12 0 0 1 136 152V104A12 12 0 0 1 148 92Z"/>
-            </svg>
-          </div>
-          <span class="brand-name">Catalogic</span>
-        </div>
+        <span class="brand-name">Catalogic</span>
+        <span class="brand-tag">LAN</span>
       </div>
 
-      <nav id="primary-nav" class="primary-nav" aria-label="Primary">
-        <button type="button" class="nav-tab is-active" data-view="home" aria-current="page">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/>
-          </svg>
-          <span>Home</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="items">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
-            <path d="M4 7.5 12 12l8-4.5"/>
-          </svg>
-          <span>Items</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="locations">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
-          </svg>
-          <span>Locations</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="labels">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L3 13V4h9l8.59 8.59a2 2 0 0 1 0 .82Z"/>
-            <circle cx="7.5" cy="8.5" r="1.25"/>
-          </svg>
-          <span>Labels</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="ask">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 5h16v11H9l-5 4V5Z"/>
-            <path d="M8 9h8M8 12h5"/>
-          </svg>
-          <span>Ask AI</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="import">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-          </svg>
-          <span>Import</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="backups">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 7a8 8 0 1 1-1 9M4 7V3m0 4h4M12 8v4l3 2"/>
-          </svg>
-          <span>Backups</span>
-        </button>
-        <button type="button" class="nav-tab" data-view="sessions">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="12" rx="2"/>
-            <path d="M8 20h8M12 16v4"/>
-          </svg>
-          <span>Storage &amp; Sessions</span>
-        </button>
-      </nav>
-
-      <div class="topbar-right">
-        <select id="theme-select" class="theme-select" aria-label="Theme"><option value="">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
-        <button id="refresh-all-btn" type="button" class="btn btn-ghost btn-sm" title="Refresh data" aria-label="Refresh data">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-            <path d="M21 3v6h-6"/>
-          </svg>
-          <span class="hide-narrow">Refresh</span>
-        </button>
-        <button id="logout-btn" type="button" class="btn btn-ghost btn-sm">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
-          </svg>
-          <span>Log out</span>
-        </button>
+      <div id="nav-menu" class="nav-menu">
+        <nav id="primary-nav" class="primary-nav" aria-label="Primary">
+          <button type="button" class="nav-tab is-active" data-view="home" aria-current="page">Home</button>
+          <button type="button" class="nav-tab" data-view="items">Items</button>
+          <button type="button" class="nav-tab" data-view="locations">Locations</button>
+          <button type="button" class="nav-tab" data-view="labels">Labels</button>
+          <button type="button" class="nav-tab" data-view="ask">Ask AI</button>
+          <button type="button" class="nav-tab" data-view="import">Import/Export</button>
+          <button type="button" class="nav-tab" data-view="backups">Backups</button>
+          <button type="button" class="nav-tab" data-view="sessions">Storage &amp; Sessions</button>
+        </nav>
+        <div class="nav-tools">
+          <select id="theme-select" aria-label="Theme"><option value="">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
+          <button id="refresh-all-btn" type="button" class="nav-tab" aria-label="Refresh data">Refresh</button>
+          <button id="logout-btn" type="button" class="nav-tab">Log out</button>
+        </div>
       </div>
     </header>
 
     <main id="main-content" class="main-content">
-      <!-- ==================== VIEW: ITEMS ==================== -->
-      <!-- ==================== VIEW: HOME & REPORTING ==================== -->
+      <!-- ==================== VIEW: HOME ==================== -->
       <section id="view-home" class="view-panel" aria-labelledby="home-heading">
         <div class="page-header">
-          <div class="workspace-title-group">
-            <h1 id="home-heading" tabindex="-1">Home &amp; Reporting</h1>
-          </div>
-          <div class="workspace-actions">
-            <button id="home-add-item-btn" type="button" class="btn btn-primary btn-sm">Add item</button>
-            <button id="home-browse-items-btn" type="button" class="btn btn-secondary btn-sm">Browse items</button>
-          </div>
+          <h1 id="home-heading" tabindex="-1">Home</h1>
+          <form id="home-search-form" class="header-search" role="search">
+            <input id="home-search" type="search" placeholder="Search items" aria-label="Search items" autocomplete="off">
+          </form>
+          <button id="home-add-item-btn" type="button" class="btn btn-primary">Add item</button>
         </div>
         <div id="home-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
-        <div id="home-report-root" class="home-grid"></div>
+        <div id="home-report-root" class="view-panel"></div>
       </section>
 
+      <!-- ==================== VIEW: ITEMS ==================== -->
       <section id="view-items" class="view-panel" aria-labelledby="items-heading" hidden>
-        <div class="items-layout">
-          <aside id="location-sidebar" class="sidebar" aria-label="Filter by location">
-            <div class="sidebar-header">
-              <span class="sidebar-title">Locations</span>
-              <button id="toggle-sidebar-btn" type="button" class="btn btn-icon btn-xs" aria-label="Collapse locations sidebar" aria-expanded="true" aria-controls="location-filter-tree">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m15 18-6-6 6-6"/>
-                </svg>
-              </button>
+        <div class="items-workspace">
+          <div class="workspace-header">
+            <div class="workspace-title-group">
+              <h1 id="items-heading" tabindex="-1">Items</h1>
+              <span id="items-count-badge" class="count-pill tabular">0</span>
             </div>
-            <div id="location-filter-tree" class="location-tree"></div>
-          </aside>
-
-          <div class="items-workspace">
-            <div class="workspace-header">
-              <div class="workspace-title-group">
-                <h1 id="items-heading" tabindex="-1">Items</h1>
-                <span id="items-count-badge" class="count-pill tabular">0</span>
-              </div>
-              <div class="workspace-actions">
-                <button id="expand-sidebar-btn" type="button" class="btn btn-secondary btn-sm" hidden>
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m9 18 6-6-6-6"/>
-                  </svg>
-                  <span>Locations</span>
-                </button>
-                <div class="segmented" role="group" aria-label="View layout">
-                  <button id="view-mode-table" type="button" class="seg-btn is-active" aria-pressed="true" title="Table view">
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M3 6h18M3 12h18M3 18h18"/>
-                    </svg>
-                    <span>Table</span>
-                  </button>
-                  <button id="view-mode-grid" type="button" class="seg-btn" aria-pressed="false" title="Grid view">
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <rect x="3" y="3" width="7" height="7" rx="1"/>
-                      <rect x="14" y="3" width="7" height="7" rx="1"/>
-                      <rect x="3" y="14" width="7" height="7" rx="1"/>
-                      <rect x="14" y="14" width="7" height="7" rx="1"/>
-                    </svg>
-                    <span>Grid</span>
-                  </button>
-                </div>
-                <button id="new-item-btn" type="button" class="btn btn-primary">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 5v14M5 12h14"/>
-                  </svg>
-                  <span>New item</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="toolbar">
+            <div class="workspace-actions">
               <div class="search-field">
                 <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="11" cy="11" r="7"/>
                   <path d="m20 20-3.5-3.5"/>
                 </svg>
                 <label for="items-search" class="visually-hidden">Search items</label>
-                <input id="items-search" type="search" placeholder="Search items" autocomplete="off">
+                <input id="items-search" type="search" placeholder="Search everything" autocomplete="off">
+              </div>
+              <div class="segmented" role="group" aria-label="View layout">
+                <button id="view-mode-table" type="button" class="seg-btn is-active" aria-pressed="true" title="Table view">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 6h18M3 12h18M3 18h18"/>
+                  </svg>
+                  <span>Table</span>
+                </button>
+                <button id="view-mode-grid" type="button" class="seg-btn" aria-pressed="false" title="Grid view">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                  </svg>
+                  <span>Grid</span>
+                </button>
+              </div>
+              <button id="new-item-btn" type="button" class="btn btn-primary">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+                <span>Add item</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <details id="location-filter-menu" class="filter-menu">
+              <summary id="location-filter-summary" class="btn btn-secondary btn-sm">All locations ▾</summary>
+              <div id="location-filter-tree" class="filter-menu-pop location-tree" role="group" aria-label="Filter by location"></div>
+            </details>
+
+            <details id="label-filter-menu" class="filter-menu">
+              <summary id="label-filter-summary" class="btn btn-secondary btn-sm">Labels ▾</summary>
+              <div id="label-filter-bar" class="filter-menu-pop chip-bar" role="group" aria-label="Filter by label"></div>
+            </details>
+
+            <details id="search-fields" class="filter-menu search-fields">
+              <summary class="btn btn-secondary btn-sm">Search in</summary>
+              <div class="filter-menu-pop search-fields-menu">
+                <div id="search-fields-list" role="group" aria-label="Searched fields"></div>
+                <button id="search-fields-reset" type="button" class="btn btn-ghost btn-sm">Use defaults</button>
+              </div>
+            </details>
+
+            <label class="archive-toggle">
+              <input id="items-archived-toggle" type="checkbox">
+              <span>Show archived</span>
+            </label>
+
+            <button id="clear-filters-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear filters</button>
+          </div>
+
+          <!-- Bulk Action Bar -->
+          <div id="bulk-action-bar" class="bulk-bar" role="region" aria-label="Bulk actions" hidden>
+            <div class="bulk-summary">
+              <strong id="bulk-selected-count" class="tabular">0 selected</strong>
+              <button id="bulk-clear-btn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+            <div class="bulk-controls">
+              <div class="bulk-group">
+                <label for="bulk-location-select" class="visually-hidden">Target location</label>
+                <select id="bulk-location-select"></select>
+                <button id="bulk-move-btn" type="button" class="btn btn-secondary btn-sm">Move</button>
+              </div>
+              <div class="bulk-group">
+                <label for="bulk-label-select" class="visually-hidden">Target label</label>
+                <select id="bulk-label-select"></select>
+                <button id="bulk-add-label-btn" type="button" class="btn btn-secondary btn-sm">Add label</button>
+                <button id="bulk-remove-label-btn" type="button" class="btn btn-secondary btn-sm">Remove label</button>
+              </div>
+              <button id="bulk-archive-btn" type="button" class="btn btn-secondary btn-sm">Archive</button>
+              <button id="bulk-unarchive-btn" type="button" class="btn btn-secondary btn-sm">Unarchive</button>
+              <button id="bulk-delete-btn" type="button" class="btn btn-danger btn-sm">Delete</button>
+            </div>
+          </div>
+
+          <div id="items-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+
+          <div class="items-split">
+            <div class="items-main">
+              <!-- Table View -->
+              <div id="items-table-wrapper" class="table-wrapper" tabindex="0" role="region" aria-label="Inventory items table">
+                <table class="data-table items-table">
+                  <caption class="visually-hidden">Inventory items</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" class="col-check">
+                        <label class="check-hit">
+                          <input id="select-all-items" type="checkbox" aria-label="Select all visible items">
+                        </label>
+                      </th>
+                      <th scope="col" class="col-thumb"><span class="visually-hidden">Photo</span></th>
+                      <th scope="col">Name</th>
+                      <th scope="col">Location</th>
+                      <th scope="col">Labels</th>
+                      <th scope="col">Asset ID</th>
+                      <th scope="col" class="col-num">Qty</th>
+                      <th scope="col" class="col-num">Price</th>
+                      <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="items-table-body"></tbody>
+                </table>
               </div>
 
-              <details id="search-fields" class="search-fields">
-                <summary class="btn btn-secondary btn-sm">Search in</summary>
-                <div class="search-fields-menu">
-                  <div id="search-fields-list" role="group" aria-label="Searched fields"></div>
-                  <button id="search-fields-reset" type="button" class="btn btn-ghost btn-sm">Use defaults</button>
+              <!-- Grid View -->
+              <div id="items-grid" class="items-grid" hidden></div>
+
+              <div id="items-empty" class="empty-state" hidden>
+                <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
+                  <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+                </svg>
+                <h2 id="items-empty-title">No items yet</h2>
+                <p id="items-empty-text">Add your first item or import a Homebox CSV or ZIP backup.</p>
+                <div class="empty-actions">
+                  <button id="empty-new-item-btn" type="button" class="btn btn-primary">New item</button>
+                  <button id="empty-import-btn" type="button" class="btn btn-secondary">Import backup</button>
                 </div>
-              </details>
-
-              <label class="archive-toggle">
-                <input id="items-archived-toggle" type="checkbox">
-                <span>Show archived</span>
-              </label>
-
-              <button id="clear-filters-btn" type="button" class="btn btn-ghost btn-sm" hidden>Clear filters</button>
-            </div>
-
-            <div id="label-filter-bar" class="chip-bar" role="group" aria-label="Filter by label" hidden></div>
-
-            <!-- Bulk Action Bar -->
-            <div id="bulk-action-bar" class="bulk-bar" role="region" aria-label="Bulk actions" hidden>
-              <div class="bulk-summary">
-                <strong id="bulk-selected-count" class="tabular">0 selected</strong>
-                <button id="bulk-clear-btn" type="button" class="btn btn-ghost btn-xs">Clear</button>
               </div>
-              <div class="bulk-controls">
-                <div class="bulk-group">
-                  <label for="bulk-location-select" class="visually-hidden">Target location</label>
-                  <select id="bulk-location-select"></select>
-                  <button id="bulk-move-btn" type="button" class="btn btn-secondary btn-sm">Move</button>
-                </div>
-                <div class="bulk-group">
-                  <label for="bulk-label-select" class="visually-hidden">Target label</label>
-                  <select id="bulk-label-select"></select>
-                  <button id="bulk-add-label-btn" type="button" class="btn btn-secondary btn-sm">Add label</button>
-                  <button id="bulk-remove-label-btn" type="button" class="btn btn-secondary btn-sm">Remove label</button>
-                </div>
-                <button id="bulk-archive-btn" type="button" class="btn btn-secondary btn-sm">Archive</button>
-                <button id="bulk-unarchive-btn" type="button" class="btn btn-secondary btn-sm">Unarchive</button>
-                <button id="bulk-delete-btn" type="button" class="btn btn-danger btn-sm">Delete</button>
+
+              <div id="items-pagination" class="pagination-row" hidden>
+                <button id="load-more-items-btn" type="button" class="btn btn-secondary">Load more items</button>
               </div>
             </div>
 
-            <div id="items-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
-
-            <!-- Table View -->
-            <div id="items-table-wrapper" class="table-wrapper" tabindex="0" role="region" aria-label="Inventory items table">
-              <table class="data-table items-table">
-                <caption class="visually-hidden">Inventory items</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" class="col-check">
-                      <input id="select-all-items" type="checkbox" aria-label="Select all visible items">
-                    </th>
-                    <th scope="col" class="col-thumb"><span class="visually-hidden">Photo</span></th>
-                    <th scope="col">Name</th>
-                    <th scope="col">Location</th>
-                    <th scope="col">Labels</th>
-                    <th scope="col">Asset ID</th>
-                    <th scope="col" class="col-num">Qty</th>
-                    <th scope="col" class="col-num">Price</th>
-                    <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="items-table-body"></tbody>
-              </table>
-            </div>
-
-            <!-- Grid View -->
-            <div id="items-grid" class="items-grid" hidden></div>
-
-            <div id="items-empty" class="empty-state" hidden>
-              <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/>
-                <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
-              </svg>
-              <h2 id="items-empty-title">No items yet</h2>
-              <p id="items-empty-text">Add your first item or import a Homebox CSV or ZIP backup.</p>
-              <div class="empty-actions">
-                <button id="empty-new-item-btn" type="button" class="btn btn-primary">New item</button>
-                <button id="empty-import-btn" type="button" class="btn btn-secondary">Import backup</button>
-              </div>
-            </div>
-
-            <div id="items-pagination" class="pagination-row" hidden>
-              <button id="load-more-items-btn" type="button" class="btn btn-secondary">Load more items</button>
-            </div>
+            <aside id="item-panel" class="item-panel" aria-label="Selected item" hidden></aside>
           </div>
         </div>
       </section>

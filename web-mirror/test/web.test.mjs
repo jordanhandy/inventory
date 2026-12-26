@@ -218,23 +218,35 @@ test('the page is self-contained and never writes HTML from data', async (t) => 
   const page = await fetch(`${m.base}/`);
   assert.equal(page.status, 200);
   const policy = page.headers.get('content-security-policy');
-  assert.ok(policy.includes("default-src 'none'") && !policy.includes('unsafe'), policy);
+  assert.ok(policy.includes("default-src 'none'") && policy.includes("font-src 'self'") && !policy.includes('unsafe'), policy);
   const html = await page.text();
   assert.ok(html.includes('<title>Catalogic – Fallback Mirror</title>'));
   assert.ok(!html.includes('<h1>Inventory</h1>'));
   assert.ok(html.includes('<select id="theme"'));
-  for (const [file, type] of [['app.js', 'text/javascript'], ['styles.css', 'text/css'], ['favicon.svg', 'image/svg+xml'], ['favicon.ico', 'image/x-icon']]) {
+  for (const [file, type] of [
+    ['app.js', 'text/javascript'],
+    ['styles.css', 'text/css'],
+    ['favicon.svg', 'image/svg+xml'],
+    ['favicon.ico', 'image/x-icon'],
+    ['fonts/BricolageGrotesque-SemiBold.woff2', 'font/woff2'],
+    ['fonts/BricolageGrotesque-Bold.woff2', 'font/woff2'],
+    ['fonts/IBMPlexSans-Regular.woff2', 'font/woff2'],
+    ['fonts/IBMPlexSans-Medium.woff2', 'font/woff2'],
+    ['fonts/IBMPlexSans-SemiBold.woff2', 'font/woff2'],
+    ['fonts/IBMPlexMono-SemiBold.woff2', 'font/woff2'],
+  ]) {
     const response = await fetch(`${m.base}/${file}`);
     assert.equal(response.status, 200, file);
     assert.ok(response.headers.get('content-type').startsWith(type), file);
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff', file);
   }
   const folder = new URL('../public/', import.meta.url);
-  for (const name of readdirSync(folder)) {
-    const text = readFileSync(new URL(name, folder), 'utf8');
-    assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|https?:\/\/(?!www\.w3\.org)|(?:src|href)="\/\//, name);
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const text = readFileSync(new URL(entry.name, folder), 'utf8');
+    assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|https?:\/\/(?!www\.w3\.org)|(?:src|href)="\/\//, entry.name);
   }
-  for (const route of ['/../src/server.mjs', '/%2e%2e/package.json', '/src/main.mjs', '/nothing']) assert.equal((await fetch(m.base + route)).status, 404, route);
+  for (const route of ['/../src/server.mjs', '/%2e%2e/package.json', '/src/main.mjs', '/fonts/../../src/main.mjs', '/nothing']) assert.equal((await fetch(m.base + route)).status, 404, route);
 });
 
 test('report summarizes active items, currencies, price tiers, and location rollups', async (t) => {

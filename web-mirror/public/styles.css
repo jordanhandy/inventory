@@ -1,25 +1,63 @@
 /* Colors match the LAN web UI (app/src/main/assets/lan-ui/styles.css). */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/BricolageGrotesque-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/BricolageGrotesque-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/IBMPlexSans-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/IBMPlexSans-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/IBMPlexMono-SemiBold.woff2") format("woff2");
+}
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f4f5f6, #0f1215);
-  --surface: light-dark(#ffffff, #171b20);
-  --hover: light-dark(#eef0f2, #252b34);
-  --border: light-dark(#d6dae0, #2d3540);
-  --control: light-dark(#7d8694, #7b8899);
-  --text: light-dark(#16181d, #f1f4f8);
-  --muted: light-dark(#4f5664, #a6b0bd);
-  --accent: light-dark(#0f6b6e, #45b8bb);
-  --accent-soft: light-dark(#e2f1f1, #143235);
-  --accent-text: light-dark(#ffffff, #071b1c);
-  --danger: light-dark(#b42318, #f97066);
+  --bg: light-dark(#f2f4f7, #0d1117);
+  --surface: light-dark(#ffffff, #161d27);
+  --hover: light-dark(#e6e9f0, #2a3444);
+  --border: light-dark(#d9dee7, #2a3444);
+  --control: light-dark(#7a8598, #6b7a90);
+  --text: light-dark(#101828, #eef2f8);
+  --muted: light-dark(#4a5568, #a9b4c4);
+  --accent: light-dark(#1e45c8, #8faaff);
+  --accent-soft: light-dark(#e6ecfc, #1b2c66);
+  --accent-text: light-dark(#ffffff, #0d1117);
+  --tag: #ffce1f;
+  --tag-text: #101828;
+  --danger: light-dark(#b42318, #ff8a80);
   --warn: light-dark(#8a4b08, #f5b942);
   --warn-soft: light-dark(#fef3dc, #362811);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-h1 { margin: 0; font-size: 20px; }
-h2 { margin: 20px 0 8px; font-size: 16px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "IBM Plex Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { margin: 0; font-family: "Bricolage Grotesque", system-ui, sans-serif; font-size: 20px; }
+h2 { margin: 20px 0 8px; font-family: "Bricolage Grotesque", system-ui, sans-serif; font-size: 16px; }
 ul { margin: 0; padding: 0; list-style: none; }
 button, input, select { min-height: 44px; padding: 8px 12px; border: 1px solid var(--control); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
 button { cursor: pointer; transition: background-color 120ms ease-out, scale 120ms ease-out; }
