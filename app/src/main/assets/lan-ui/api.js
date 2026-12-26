@@ -138,10 +138,23 @@
       return request('/items/' + enc(id), { method: 'DELETE' });
     },
 
-    bulkItems({ itemIds, action, locationId = null, labelId = null, archived = null }) {
+    bulkItems(payload) {
       return request('/items/bulk', {
         method: 'POST',
-        body: { itemIds, action, locationId, labelId, archived },
+        body: payload,
+      });
+    },
+
+    ensureAssetIds(prefix = '') {
+      return request('/actions/ensure-asset-ids', {
+        method: 'POST',
+        body: { prefix },
+      });
+    },
+
+    setPrimaryPhotos() {
+      return request('/actions/set-primary-photos', {
+        method: 'POST',
       });
     },
 

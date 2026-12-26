@@ -19,6 +19,8 @@ interface InventoryRepository {
     suspend fun setItemLabels(itemId: String, labelIds: List<String>)
     suspend fun deleteItem(itemId: String)
     suspend fun applyBulkAction(itemIds: Collection<String>, action: BulkItemAction): Int
+    suspend fun ensureAssetIds(prefix: String = ""): Int = 0
+    suspend fun ensurePrimaryPhotos(): Int = 0
 
     fun observeLocations(): Flow<List<Location>>
     fun observeLocationItemCounts(): Flow<Map<String, Int>>

@@ -2946,6 +2946,80 @@
     $('bulk-unarchive-btn').addEventListener('click', () => runBulkAction('SET_ARCHIVED', { archived: false }));
     $('bulk-delete-btn').addEventListener('click', () => runBulkAction('DELETE'));
 
+    // Bulk edit fields dialog
+    $('bulk-edit-btn').addEventListener('click', () => {
+      if (state.selectedItemIds.size === 0) return;
+      $('bulk-edit-title').textContent = 'Edit ' + state.selectedItemIds.size + ' selected item(s)';
+      $('bulk-edit-form').reset();
+      $('bulk-edit-dialog').showModal();
+    });
+    $('bulk-edit-cancel').addEventListener('click', () => $('bulk-edit-dialog').close());
+    $('bulk-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const extra = {};
+      const m = $('bulk-edit-manufacturer').value.trim();
+      const pf = $('bulk-edit-purchase-from').value.trim();
+      const cur = $('bulk-edit-currency').value.trim().toUpperCase();
+      const pd = $('bulk-edit-purchase-date').value;
+      const wd = $('bulk-edit-warranty-date').value;
+      if (m) extra.manufacturer = m;
+      if (pf) extra.purchaseFrom = pf;
+      if (cur.length === 3) extra.currency = cur;
+      if (pd) extra.purchaseDate = pd;
+      if (wd) extra.warrantyExpiresAt = wd;
+      if (Object.keys(extra).length === 0) {
+        toast('Fill at least one field to update.', 'error');
+        return;
+      }
+      $('bulk-edit-dialog').close();
+      await runBulkAction('UPDATE_FIELDS', extra);
+    });
+
+    // Bulk Asset IDs dialog
+    $('bulk-asset-id-btn').addEventListener('click', () => {
+      if (state.selectedItemIds.size === 0) return;
+      $('bulk-asset-id-title').textContent = 'Asset IDs (' + state.selectedItemIds.size + ' selected)';
+      $('bulk-asset-id-form').reset();
+      $('bulk-asset-id-dialog').showModal();
+    });
+    $('bulk-asset-cancel').addEventListener('click', () => $('bulk-asset-id-dialog').close());
+    $('bulk-asset-id-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const prefix = $('bulk-asset-prefix').value.trim();
+      const overwrite = $('bulk-asset-overwrite').checked;
+      $('bulk-asset-id-dialog').close();
+      await runBulkAction('ASSIGN_ASSET_IDS', { prefix, overwrite });
+    });
+    $('bulk-asset-clear-btn').addEventListener('click', async () => {
+      $('bulk-asset-id-dialog').close();
+      await runBulkAction('CLEAR_ASSET_IDS');
+    });
+
+    // Inventory-wide Homebox actions (Storage & Sessions)
+    $('action-ensure-asset-ids-btn').addEventListener('click', async () => {
+      try {
+        const prefix = $('action-asset-prefix').value.trim();
+        const res = await api.ensureAssetIds(prefix);
+        const n = res?.affectedCount ?? 0;
+        toast(n === 0 ? 'All items already have Asset IDs.' : 'Assigned Asset IDs to ' + n + ' item(s).', 'success');
+        await refreshItems();
+      } catch (err) {
+        if (err?.status === 401) return;
+        toast(err?.message || 'Failed to generate Asset IDs.', 'error');
+      }
+    });
+    $('action-set-primary-photos-btn').addEventListener('click', async () => {
+      try {
+        const res = await api.setPrimaryPhotos();
+        const n = res?.affectedCount ?? 0;
+        toast(n === 0 ? 'All items with photos already have a primary photo.' : 'Set primary photo on ' + n + ' item(s).', 'success');
+        await refreshItems();
+      } catch (err) {
+        if (err?.status === 401) return;
+        toast(err?.message || 'Failed to set primary photos.', 'error');
+      }
+    });
+
     // Item drawer
     $('item-form').addEventListener('submit', submitItemForm);
     $('item-drawer-close').addEventListener('click', () => $('item-drawer').close());

@@ -144,6 +144,15 @@ interface ItemDao {
     @Query("SELECT id FROM items WHERE id IN (:ids) AND deletedAt IS NULL")
     suspend fun findActiveIds(ids: List<String>): List<String>
 
+    @Query("SELECT * FROM items WHERE id IN (:ids) AND deletedAt IS NULL ORDER BY createdAt ASC, id ASC")
+    suspend fun listActiveByIds(ids: List<String>): List<ItemEntity>
+
+    @Query("SELECT * FROM items WHERE deletedAt IS NULL ORDER BY createdAt ASC, id ASC")
+    suspend fun listAllActive(): List<ItemEntity>
+
+    @Query("SELECT assetId FROM items WHERE deletedAt IS NULL AND assetId IS NOT NULL")
+    suspend fun listActiveAssetIds(): List<String>
+
     @Query("SELECT * FROM items WHERE homeboxId = :homeboxId AND deletedAt IS NULL LIMIT 1")
     suspend fun findActiveByHomeboxId(homeboxId: String): ItemEntity?
 

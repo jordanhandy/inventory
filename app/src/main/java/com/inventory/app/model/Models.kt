@@ -116,11 +116,25 @@ data class ItemQuery(
     val offset: Int = 0,
 )
 
+sealed interface BulkFieldUpdate<out T> {
+    data object Unchanged : BulkFieldUpdate<Nothing>
+    data class Set<T>(val value: T) : BulkFieldUpdate<T>
+}
+
 sealed interface BulkItemAction {
     data class MoveLocation(val locationId: String?) : BulkItemAction
     data class AddLabel(val labelId: String) : BulkItemAction
     data class RemoveLabel(val labelId: String) : BulkItemAction
     data class SetArchived(val archived: Boolean) : BulkItemAction
+    data class UpdateFields(
+        val manufacturer: BulkFieldUpdate<String> = BulkFieldUpdate.Unchanged,
+        val purchaseFrom: BulkFieldUpdate<String> = BulkFieldUpdate.Unchanged,
+        val currency: BulkFieldUpdate<String> = BulkFieldUpdate.Unchanged,
+        val purchaseDate: BulkFieldUpdate<String?> = BulkFieldUpdate.Unchanged,
+        val warrantyExpiresAt: BulkFieldUpdate<String?> = BulkFieldUpdate.Unchanged,
+    ) : BulkItemAction
+    data class AssignAssetIds(val prefix: String = "", val overwrite: Boolean = false) : BulkItemAction
+    data object ClearAssetIds : BulkItemAction
     data object Delete : BulkItemAction
 }
 

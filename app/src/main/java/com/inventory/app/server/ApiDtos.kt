@@ -189,6 +189,19 @@ data class BulkItemRequest(
     val locationId: String? = null,
     val labelId: String? = null,
     val archived: Boolean? = null,
+    val manufacturer: String? = null,
+    val purchaseFrom: String? = null,
+    val currency: String? = null,
+    val purchaseDate: String? = null,
+    val warrantyExpiresAt: String? = null,
+    val clearFields: List<String> = emptyList(),
+    val prefix: String? = null,
+    val overwrite: Boolean = false,
+)
+
+@Serializable
+data class EnsureAssetIdsRequest(
+    val prefix: String = "",
 )
 
 @Serializable

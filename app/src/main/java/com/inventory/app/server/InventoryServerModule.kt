@@ -10,6 +10,7 @@ import com.inventory.app.importer.HomeboxImportCoordinator
 import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.BulkFieldUpdate
 import com.inventory.app.model.BulkItemAction
 import com.inventory.app.model.ConflictMode
 import com.inventory.app.model.InsufficientStorageException
@@ -312,6 +313,19 @@ fun Application.inventoryServerModule(
                     }
                 }
 
+            route("/actions") {
+                post("/ensure-asset-ids") {
+                    val req = runCatching { call.receive<EnsureAssetIdsRequest>() }.getOrDefault(EnsureAssetIdsRequest())
+                    val affected = repository.ensureAssetIds(req.prefix)
+                    call.respond(BulkItemResponse(affectedCount = affected))
+                }
+
+                post("/set-primary-photos") {
+                    val affected = repository.ensurePrimaryPhotos()
+                    call.respond(BulkItemResponse(affectedCount = affected))
+                }
+            }
+
             route("/items") {
                 get {
                     val qp = call.request.queryParameters
@@ -400,6 +414,31 @@ fun Application.inventoryServerModule(
                                 ?: throw IllegalArgumentException("archived is required for SET_ARCHIVED")
                             BulkItemAction.SetArchived(archived)
                         }
+                        "UPDATE_FIELDS" -> {
+                            val clear = req.clearFields.map { it.trim().lowercase() }.toSet()
+                            fun stringUpdate(key: String, value: String?): BulkFieldUpdate<String> = when {
+                                key in clear -> BulkFieldUpdate.Set("")
+                                value != null -> BulkFieldUpdate.Set(value)
+                                else -> BulkFieldUpdate.Unchanged
+                            }
+                            fun nullableUpdate(key: String, value: String?): BulkFieldUpdate<String?> = when {
+                                key in clear -> BulkFieldUpdate.Set(null)
+                                value != null -> BulkFieldUpdate.Set(value)
+                                else -> BulkFieldUpdate.Unchanged
+                            }
+                            BulkItemAction.UpdateFields(
+                                manufacturer = stringUpdate("manufacturer", req.manufacturer),
+                                purchaseFrom = stringUpdate("purchasefrom", req.purchaseFrom),
+                                currency = if (req.currency != null) BulkFieldUpdate.Set(req.currency) else BulkFieldUpdate.Unchanged,
+                                purchaseDate = nullableUpdate("purchasedate", req.purchaseDate),
+                                warrantyExpiresAt = nullableUpdate("warrantyexpiresat", req.warrantyExpiresAt),
+                            )
+                        }
+                        "ASSIGN_ASSET_IDS" -> BulkItemAction.AssignAssetIds(
+                            prefix = req.prefix.orEmpty(),
+                            overwrite = req.overwrite,
+                        )
+                        "CLEAR_ASSET_IDS" -> BulkItemAction.ClearAssetIds
                         "DELETE" -> BulkItemAction.Delete
                         else -> throw IllegalArgumentException("Unsupported bulk action: ${req.action}")
                     }

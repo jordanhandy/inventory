@@ -3,6 +3,7 @@ package com.inventory.app.data
 import androidx.room.withTransaction
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.BulkFieldUpdate
 import com.inventory.app.model.BulkItemAction
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.Item
@@ -12,6 +13,8 @@ import com.inventory.app.model.Label
 import com.inventory.app.model.Location
 import com.inventory.app.model.ServerSession
 import com.inventory.app.model.StorageStats
+import com.inventory.app.model.generateAssetIds
+import com.inventory.app.model.isUnassignedAssetId
 import com.inventory.app.model.rankItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -225,6 +228,65 @@ class RoomInventoryRepository(
                     }
                 }
 
+                is BulkItemAction.UpdateFields -> {
+                    val entities = activeIds.chunked(SQL_CHUNK_SIZE).flatMap { itemDao.listActiveByIds(it) }
+                    entities.forEach { entity ->
+                        val updated = entity.copy(
+                            manufacturer = when (val m = action.manufacturer) {
+                                BulkFieldUpdate.Unchanged -> entity.manufacturer
+                                is BulkFieldUpdate.Set -> m.value.trim()
+                            },
+                            purchaseFrom = when (val p = action.purchaseFrom) {
+                                BulkFieldUpdate.Unchanged -> entity.purchaseFrom
+                                is BulkFieldUpdate.Set -> p.value.trim()
+                            },
+                            currency = when (val c = action.currency) {
+                                BulkFieldUpdate.Unchanged -> entity.currency
+                                is BulkFieldUpdate.Set -> c.value.trim().uppercase().ifBlank { entity.currency }
+                            },
+                            purchaseDate = when (val d = action.purchaseDate) {
+                                BulkFieldUpdate.Unchanged -> entity.purchaseDate
+                                is BulkFieldUpdate.Set -> d.value?.trim()?.ifBlank { null }
+                            },
+                            warrantyExpiresAt = when (val w = action.warrantyExpiresAt) {
+                                BulkFieldUpdate.Unchanged -> entity.warrantyExpiresAt
+                                is BulkFieldUpdate.Set -> w.value?.trim()?.ifBlank { null }
+                            },
+                            updatedAt = now,
+                            syncVersion = version,
+                        )
+                        itemDao.update(updated)
+                    }
+                    entities.size
+                }
+
+                is BulkItemAction.AssignAssetIds -> {
+                    val entities = activeIds.chunked(SQL_CHUNK_SIZE).flatMap { itemDao.listActiveByIds(it) }
+                        .sortedWith(compareBy<ItemEntity> { it.createdAt }.thenBy { it.id })
+                    val targets = if (action.overwrite) entities else entities.filter { isUnassignedAssetId(it.assetId) }
+                    if (targets.isEmpty()) return@withTransaction 0
+                    val targetIds = targets.map { it.id }.toSet()
+                    val existingOthers = if (action.overwrite) {
+                        itemDao.listAllActive().filterNot { it.id in targetIds }.map { it.assetId }
+                    } else {
+                        itemDao.listActiveAssetIds()
+                    }
+                    val generated = generateAssetIds(existingOthers, targets.size, action.prefix)
+                    targets.zip(generated).forEach { (entity, newId) ->
+                        itemDao.update(entity.copy(assetId = newId, updatedAt = now, syncVersion = version))
+                    }
+                    targets.size
+                }
+
+                BulkItemAction.ClearAssetIds -> {
+                    val entities = activeIds.chunked(SQL_CHUNK_SIZE).flatMap { itemDao.listActiveByIds(it) }
+                        .filter { !it.assetId.isNullOrBlank() }
+                    entities.forEach { entity ->
+                        itemDao.update(entity.copy(assetId = null, updatedAt = now, syncVersion = version))
+                    }
+                    entities.size
+                }
+
                 BulkItemAction.Delete -> {
                     activeIds.chunked(SQL_CHUNK_SIZE).sumOf { chunk ->
                         itemDao.bulkSoftDelete(chunk, now, now, version)
@@ -232,6 +294,37 @@ class RoomInventoryRepository(
                 }
             }
         }
+    }
+
+    override suspend fun ensureAssetIds(prefix: String): Int = db.withTransaction {
+        val all = itemDao.listAllActive()
+        val targets = all.filter { isUnassignedAssetId(it.assetId) }
+        if (targets.isEmpty()) return@withTransaction 0
+        val now = clock()
+        val version = nextSyncVersion()
+        val generated = generateAssetIds(all.map { it.assetId }, targets.size, prefix)
+        targets.zip(generated).forEach { (entity, newId) ->
+            itemDao.update(entity.copy(assetId = newId, updatedAt = now, syncVersion = version))
+        }
+        targets.size
+    }
+
+    override suspend fun ensurePrimaryPhotos(): Int = db.withTransaction {
+        val activeItemIds = itemDao.listAllActive().map { it.id }.toSet()
+        val photosByItem = attachmentDao.listActive()
+            .filter { it.itemId in activeItemIds && it.kind == AttachmentKind.PHOTO.name }
+            .groupBy { it.itemId }
+        val toPromote = photosByItem.values.mapNotNull { photos ->
+            if (photos.any { it.isPrimary }) null
+            else photos.minWithOrNull(compareBy<AttachmentEntity> { it.createdAt }.thenBy { it.id })
+        }
+        if (toPromote.isEmpty()) return@withTransaction 0
+        val now = clock()
+        val version = nextSyncVersion()
+        toPromote.forEach { att ->
+            attachmentDao.update(att.copy(isPrimary = true, updatedAt = now, syncVersion = version))
+        }
+        toPromote.size
     }
 
     override fun observeLocations(): Flow<List<Location>> =
