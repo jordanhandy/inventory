@@ -11,6 +11,7 @@ import com.inventory.app.model.MediaMetadata
 import com.inventory.app.model.SearchField
 import com.inventory.app.model.ThumbnailGenerator
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -269,4 +270,63 @@ class LanWebUiAssetTest {
                 appJs.contains("api.getStats({ skipAuthRedirect: true })"),
             )
         }
+
+    @Test
+    fun `fonts are served from the app with their licences`() =
+        testServer {
+            val css = client.get("/styles.css").bodyAsText()
+            val urls = Regex("""url\(([^)]*)\)""").findAll(css).map { it.groupValues[1].trim('"', '\'') }.toList()
+            assertEquals("Bricolage 600, 700; Plex Sans 400, 500, 600; Plex Mono 600", 6, urls.size)
+            for (url in urls) {
+                assertTrue("$url is outside /fonts/", url.startsWith("/fonts/"))
+                val font = client.get(url)
+                assertEquals(url, HttpStatusCode.OK, font.status)
+                assertEquals(url, "font/woff2", font.headers[HttpHeaders.ContentType])
+                assertEquals(url, "wOF2", font.bodyAsBytes().take(4).toByteArray().decodeToString())
+            }
+            for (name in listOf("OFL-Bricolage.txt", "OFL-Plex.txt")) {
+                assertTrue(name, "SIL OPEN FONT LICENSE" in File(assetDir, "fonts/$name").readText().uppercase())
+            }
+        }
+
+    @Test
+    fun `text colours reach the contrast minimum in both modes`() {
+        val css = File(assetDir, "styles.css").readText()
+        val text = listOf("bg", "surface", "surface-2", "surface-hover").flatMap { listOf("text" to it, "text-muted" to it) } +
+            listOf("bg", "surface", "surface-2").flatMap { listOf("accent" to it, "danger" to it) } +
+            listOf(
+                "accent-text" to "accent",
+                "accent-text" to "accent-hover",
+                "accent-soft-text" to "accent-soft",
+                "text-muted" to "accent-soft",
+                "tag-text" to "tag",
+                "ink-text" to "ink",
+                "nav-text" to "nav",
+                "panel-blue-text" to "panel-blue",
+                "danger-text" to "danger",
+                "danger-text" to "danger-hover",
+                "danger-soft-text" to "danger-soft",
+                "warn" to "warn-soft",
+                "success" to "success-soft",
+            )
+        for (mode in listOf("light", "dark")) {
+            fun luminance(token: String): Double {
+                val value = Regex("""--$token-$mode:\s*#([0-9a-fA-F]{6});""").find(css)?.groupValues?.get(1)
+                    ?: throw AssertionError("--$token-$mode is missing")
+                val (r, g, b) = value.chunked(2).map {
+                    val c = it.toInt(16) / 255.0
+                    if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b
+            }
+            fun check(pairs: List<Pair<String, String>>, minimum: Double) {
+                for ((front, back) in pairs) {
+                    val (dark, light) = listOf(luminance(front) + 0.05, luminance(back) + 0.05).sorted()
+                    assertTrue("$mode $front on $back is only ${light / dark}:1", light / dark >= minimum)
+                }
+            }
+            check(text, 4.5)
+            check(listOf("border-strong" to "bg", "border-strong" to "surface"), 3.0)
+        }
+    }
 }
