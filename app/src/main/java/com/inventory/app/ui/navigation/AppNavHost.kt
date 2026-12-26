@@ -1,29 +1,38 @@
 package com.inventory.app.ui.navigation
 
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.QuestionAnswer
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -59,19 +68,15 @@ import com.inventory.app.ui.tools.ToolsViewModel
 import com.inventory.app.ui.tools.WebSyncScreen
 import com.inventory.app.ui.tools.WebSyncViewModel
 
-enum class AppTab(
-    val route: String,
-    val label: String,
-    val icon: ImageVector,
-) {
-    HOME("home", "Home", Icons.Rounded.Home),
-    ITEMS("items", "Items", Icons.Rounded.Inventory2),
-    LOCATIONS("locations", "Locations", Icons.Rounded.FolderOpen),
-    ASK("ask", "Ask", Icons.Rounded.QuestionAnswer),
-    TOOLS("tools", "Tools", Icons.Rounded.Build),
+enum class AppTab(val route: String, val label: String) {
+    HOME("home", "Home"),
+    ITEMS("items", "Items"),
+    LOCATIONS("locations", "Locations"),
+    ASK("ask", "Ask"),
 }
 
 object Routes {
+    const val TOOLS = "tools"
     const val ITEM_NEW = "item/new"
     const val ITEM_DETAIL = "item/{itemId}"
     const val ITEM_EDIT = "item/{itemId}/edit"
@@ -139,34 +144,30 @@ fun AppNavHost(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val showBottomBar = AppTab.entries.any { tab ->
-        currentDestination?.hierarchy?.any { it.route == tab.route } == true
+    // An item page belongs to Items, whichever screen it was opened from.
+    val currentTab = when (val route = currentDestination?.route) {
+        Routes.ITEM_DETAIL -> AppTab.ITEMS
+        else -> AppTab.entries.find { it.route == route }
+    }
+
+    fun openTab(tab: AppTab) {
+        // Otherwise the item page would be saved with its tab and come back in place of the tab.
+        navController.popBackStack(Routes.ITEM_DETAIL, inclusive = true)
+        if (navController.currentDestination?.route == tab.route) return
+        navController.navigate(tab.route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openLocation(locationId: String?) {
+        itemsViewModel.onLocationFilterChange(locationId)
+        openTab(AppTab.ITEMS)
     }
 
     Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    AppTab.entries.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-            }
-        },
+        bottomBar = { currentTab?.let { TabBar(it, ::openTab) } },
     ) { outerPadding ->
         val bottomPadding = PaddingValues(bottom = outerPadding.calculateBottomPadding())
         NavHost(
@@ -181,23 +182,11 @@ fun AppNavHost(
                 HomeScreen(
                     viewModel = homeViewModel,
                     onAddItemClick = { navController.navigate(Routes.ITEM_NEW) },
-                    onBrowseItemsClick = {
-                        navController.navigate(AppTab.ITEMS.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onBrowseItemsClick = { openTab(AppTab.ITEMS) },
                     onItemClick = { id -> navController.navigate(Routes.itemDetail(id)) },
-                    onLocationClick = { locationId ->
-                        itemsViewModel.onLocationFilterChange(locationId)
-                        navController.navigate(AppTab.ITEMS.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onLocationClick = ::openLocation,
                     onImportClick = { navController.navigate(Routes.IMPORT_WIZARD) },
+                    onOpenTools = { navController.navigate(Routes.TOOLS) },
                 )
             }
             composable(AppTab.ITEMS.route) {
@@ -210,37 +199,22 @@ fun AppNavHost(
             composable(AppTab.LOCATIONS.route) {
                 LocationsScreen(
                     viewModel = locationsViewModel,
-                    onLocationClick = { locationId ->
-                        itemsViewModel.onLocationFilterChange(locationId)
-                        navController.navigate(AppTab.ITEMS.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onLocationClick = ::openLocation,
                 )
             }
             composable(AppTab.ASK.route) {
                 AskScreen(
                     viewModel = askViewModel,
                     onItemClick = { id -> navController.navigate(Routes.itemDetail(id)) },
-                    onLocationClick = { locationId ->
-                        itemsViewModel.onLocationFilterChange(locationId)
-                        navController.navigate(AppTab.ITEMS.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onLocationClick = ::openLocation,
                     onOpenSettings = { navController.navigate(Routes.AI_SETTINGS) },
                 )
             }
-            composable(AppTab.TOOLS.route) {
+            composable(Routes.TOOLS) {
                 val lanServerState by LanServerService.state.collectAsState()
                 ToolsScreen(
                     viewModel = toolsViewModel,
+                    onBack = { navController.popBackStack() },
                     serverState = lanServerState,
                     onOpenServer = { navController.navigate(Routes.SERVER) },
                     onOpenLabels = { navController.navigate(Routes.LABELS) },
@@ -324,15 +298,7 @@ fun AppNavHost(
                     viewModel = itemsViewModel,
                     onBack = { navController.popBackStack() },
                     onEditClick = { id -> navController.navigate(Routes.itemEdit(id)) },
-                    onLocationClick = { locationId ->
-                        itemsViewModel.onLocationFilterChange(locationId)
-                        navController.navigate(AppTab.ITEMS.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = false
-                            }
-                            launchSingleTop = true
-                        }
-                    },
+                    onLocationClick = ::openLocation,
                 )
             }
             composable(
@@ -346,6 +312,41 @@ fun AppNavHost(
                     onCancel = { navController.popBackStack() },
                     onSaved = { navController.popBackStack() },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabBar(current: AppTab, onOpen: (AppTab) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding()) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                AppTab.entries.forEach { tab ->
+                    val selected = tab == current
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 71.dp)
+                            .selectable(selected, role = Role.Tab) { onOpen(tab) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier
+                                .padding(top = 14.dp, bottom = 8.dp)
+                                .size(28.dp, 4.dp)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(2.dp)),
+                        )
+                        Text(
+                            tab.label,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
