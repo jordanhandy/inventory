@@ -461,7 +461,7 @@ private fun ItemCard(
                 },
                 shape = MaterialTheme.shapes.medium,
             )
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(

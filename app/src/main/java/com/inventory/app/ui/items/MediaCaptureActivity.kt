@@ -370,7 +370,7 @@ private fun MediaCaptureScreen(
                 errorMessage?.let { msg ->
                     Text(
                         text = msg,
-                        color = MaterialTheme.colorScheme.errorContainer,
+                        color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

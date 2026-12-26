@@ -36,6 +36,7 @@ class ThemeTest {
             "primary on surfaceContainer" to (it.primary to it.surfaceContainer),
             "onPrimary on primary" to (it.onPrimary to it.primary),
             "onPrimaryContainer on primaryContainer" to (it.onPrimaryContainer to it.primaryContainer),
+            "onSecondaryContainer on secondaryContainer" to (it.onSecondaryContainer to it.secondaryContainer),
             "onTertiaryContainer on tertiaryContainer" to (it.onTertiaryContainer to it.tertiaryContainer),
             "inverseOnSurface on inverseSurface" to (it.inverseOnSurface to it.inverseSurface),
             "error on background" to (it.error to it.background),
@@ -43,6 +44,13 @@ class ThemeTest {
             "onError on error" to (it.onError to it.error),
             "onErrorContainer on errorContainer" to (it.onErrorContainer to it.errorContainer),
         )
+    }
+
+    /** The camera screen is always dark and shows its errors over the picture. */
+    @Test
+    fun `camera errors are readable on black`() {
+        val ratio = contrast(CatalogicDarkColors.error, Color.Black)
+        assertTrue("only $ratio:1", ratio >= 4.5)
     }
 
     @Test

@@ -503,7 +503,9 @@ private fun PairingPinCard(
                     text = formattedPin,
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontFamily = MonoFont,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
                         letterSpacing = 2.sp,
                         fontFeatureSettings = "tnum",
                     ),
