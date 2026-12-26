@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -29,19 +28,15 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -65,8 +60,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.Chip
 import com.inventory.app.ui.common.CurrencyDropdown
+import com.inventory.app.ui.common.LabeledField
 import com.inventory.app.ui.common.LocationCombobox
+import com.inventory.app.ui.common.OutlinedButton
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -226,29 +225,27 @@ fun ItemEditorScreen(
                     ?: "None"
 
                 val nameField: @Composable () -> Unit = {
-                    OutlinedTextField(
+                    LabeledField(
                         value = draft.name,
                         onValueChange = {
                             draft = draft.copy(name = it)
                             errors = errors.copy(nameError = null)
                         },
-                        label = { Text("Name *") },
-                        isError = errors.nameError != null,
-                        supportingText = errors.nameError?.let { msg -> { Text(msg) } },
+                        label = "Name *",
+                        error = errors.nameError,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 val quantityField: @Composable () -> Unit = {
-                    OutlinedTextField(
+                    LabeledField(
                         value = draft.quantityText,
                         onValueChange = {
                             draft = draft.copy(quantityText = it)
                             errors = errors.copy(quantityError = null)
                         },
-                        label = { Text("Quantity") },
-                        isError = errors.quantityError != null,
-                        supportingText = errors.quantityError?.let { msg -> { Text(msg) } },
+                        label = "Quantity",
+                        error = errors.quantityError,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -272,7 +269,7 @@ fun ItemEditorScreen(
                     ) {
                         listState.labels.forEach { label ->
                             val selected = label.id in draft.labelIds
-                            FilterChip(
+                            Chip(
                                 selected = selected,
                                 onClick = {
                                     val next = if (selected) {
@@ -282,8 +279,8 @@ fun ItemEditorScreen(
                                     }
                                     draft = draft.copy(labelIds = next)
                                 },
-                                label = { Text(label.name) },
-                                leadingIcon = {
+                                text = label.name,
+                                leading = {
                                     Box(
                                         modifier = Modifier
                                             .size(10.dp)
@@ -352,17 +349,17 @@ fun ItemEditorScreen(
 
                     item(key = "description") {
                         EditorSectionCard("Description") {
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.description,
                                 onValueChange = { draft = draft.copy(description = it) },
-                                label = { Text("Description") },
+                                label = "Description",
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.assetId,
                                 onValueChange = { draft = draft.copy(assetId = it) },
-                                label = { Text("Asset ID") },
+                                label = "Asset ID",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -382,24 +379,24 @@ fun ItemEditorScreen(
 
                     item(key = "hardware") {
                         EditorSectionCard("Hardware") {
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.manufacturer,
                                 onValueChange = { draft = draft.copy(manufacturer = it) },
-                                label = { Text("Manufacturer") },
+                                label = "Manufacturer",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.modelNumber,
                                 onValueChange = { draft = draft.copy(modelNumber = it) },
-                                label = { Text("Model number") },
+                                label = "Model number",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.serialNumber,
                                 onValueChange = { draft = draft.copy(serialNumber = it) },
-                                label = { Text("Serial number") },
+                                label = "Serial number",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -412,15 +409,14 @@ fun ItemEditorScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                OutlinedTextField(
+                                LabeledField(
                                     value = draft.purchasePriceText,
                                     onValueChange = {
                                         draft = draft.copy(purchasePriceText = it)
                                         errors = errors.copy(priceError = null)
                                     },
-                                    label = { Text("Price") },
-                                    isError = errors.priceError != null,
-                                    supportingText = errors.priceError?.let { msg -> { Text(msg) } },
+                                    label = "Price",
+                                    error = errors.priceError,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
                                     modifier = Modifier.weight(0.55f),
@@ -437,10 +433,10 @@ fun ItemEditorScreen(
                                     modifier = Modifier.weight(0.45f),
                                 )
                             }
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.purchaseFrom,
                                 onValueChange = { draft = draft.copy(purchaseFrom = it) },
-                                label = { Text("Purchased from") },
+                                label = "Purchased from",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -448,19 +444,19 @@ fun ItemEditorScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                OutlinedTextField(
+                                LabeledField(
                                     value = draft.purchaseDate,
                                     onValueChange = { draft = draft.copy(purchaseDate = it) },
-                                    label = { Text("Purchase date") },
-                                    placeholder = { Text("YYYY-MM-DD") },
+                                    label = "Purchase date",
+                                    placeholder = "YYYY-MM-DD",
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
-                                OutlinedTextField(
+                                LabeledField(
                                     value = draft.warrantyExpiresAt,
                                     onValueChange = { draft = draft.copy(warrantyExpiresAt = it) },
-                                    label = { Text("Warranty expires") },
-                                    placeholder = { Text("YYYY-MM-DD") },
+                                    label = "Warranty expires",
+                                    placeholder = "YYYY-MM-DD",
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -470,10 +466,10 @@ fun ItemEditorScreen(
 
                     item(key = "notes") {
                         EditorSectionCard("Notes") {
-                            OutlinedTextField(
+                            LabeledField(
                                 value = draft.notes,
                                 onValueChange = { draft = draft.copy(notes = it) },
-                                label = { Text("Notes") },
+                                label = "Notes",
                                 minLines = 3,
                                 maxLines = 6,
                                 modifier = Modifier.fillMaxWidth(),
@@ -489,7 +485,7 @@ fun ItemEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    OutlinedTextField(
+                                    LabeledField(
                                         value = key,
                                         onValueChange = { nextKey ->
                                             val updated = draft.customFields.toMutableList()
@@ -497,11 +493,11 @@ fun ItemEditorScreen(
                                             draft = draft.copy(customFields = updated)
                                             errors = errors.copy(customFieldsError = null)
                                         },
-                                        label = { Text("Key") },
+                                        label = "Key",
                                         singleLine = true,
                                         modifier = Modifier.weight(0.45f),
                                     )
-                                    OutlinedTextField(
+                                    LabeledField(
                                         value = value,
                                         onValueChange = { nextValue ->
                                             val updated = draft.customFields.toMutableList()
@@ -509,7 +505,7 @@ fun ItemEditorScreen(
                                             draft = draft.copy(customFields = updated)
                                             errors = errors.copy(customFieldsError = null)
                                         },
-                                        label = { Text("Value") },
+                                        label = "Value",
                                         singleLine = true,
                                         modifier = Modifier.weight(0.55f),
                                     )
@@ -559,15 +555,14 @@ fun ItemEditorScreen(
             onDismissRequest = { showNewLabelDialog = false },
             title = { Text("New label") },
             text = {
-                OutlinedTextField(
+                LabeledField(
                     value = newLabelName,
                     onValueChange = {
                         newLabelName = it
                         labelError = null
                     },
-                    label = { Text("Label name") },
-                    isError = labelError != null,
-                    supportingText = labelError?.let { msg -> { Text(msg) } },
+                    label = "Label name",
+                    error = labelError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -603,8 +598,8 @@ private fun EditorSectionCard(
     content: @Composable () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

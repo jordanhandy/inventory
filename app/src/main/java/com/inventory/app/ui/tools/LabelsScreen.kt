@@ -32,14 +32,11 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -60,11 +57,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inventory.app.model.Label
+import com.inventory.app.ui.common.AddButton
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.LabeledField
 import com.inventory.app.ui.items.parseHexColor
+import com.inventory.app.ui.theme.MonoFont
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,14 +120,13 @@ fun LabelsScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            AddButton(
+                description = "Add label",
                 onClick = {
                     editorError = null
                     editorTarget = LabelEditorTarget.Create
                 },
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add label")
-            }
+            )
         },
     ) { innerPadding ->
         Column(
@@ -138,7 +137,7 @@ fun LabelsScreen(
             state.errorMessage?.let { error ->
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -303,8 +302,8 @@ private fun LabelRowCard(
 ) {
     val swatchColor = parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary)
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onEdit),
@@ -338,7 +337,7 @@ private fun LabelRowCard(
                 }
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFont),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -403,26 +402,25 @@ private fun LabelEditorDialog(
                         )
                     }
                 }
-                OutlinedTextField(
+                LabeledField(
                     value = name,
                     onValueChange = {
                         name = it
                         nameError = null
                         onClearError()
                     },
-                    label = { Text("Name") },
-                    isError = nameError != null,
-                    supportingText = nameError?.let { msg -> { Text(msg) } },
+                    label = "Name",
+                    error = nameError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                LabeledField(
                     value = description,
                     onValueChange = {
                         description = it
                         onClearError()
                     },
-                    label = { Text("Description (optional)") },
+                    label = "Description (optional)",
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -468,14 +466,14 @@ private fun LabelEditorDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                LabeledField(
                     value = colorHex,
                     onValueChange = {
                         colorHex = it
                         hexError = null
                         onClearError()
                     },
-                    label = { Text("Custom hex (#RRGGBB)") },
+                    label = "Custom hex (#RRGGBB)",
                     leadingIcon = {
                         Box(
                             modifier = Modifier
@@ -485,8 +483,7 @@ private fun LabelEditorDialog(
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                         )
                     },
-                    isError = hexError != null,
-                    supportingText = hexError?.let { msg -> { Text(msg) } },
+                    error = hexError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

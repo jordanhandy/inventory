@@ -11,15 +11,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,6 +36,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.inventory.app.sync.SyncResult
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.LabeledField
+import com.inventory.app.ui.common.OutlinedButton
 import java.text.DateFormat
 import java.util.Date
 
@@ -143,9 +143,9 @@ private fun Connection(savedUrl: String?, enabled: Boolean, onConnect: (String, 
     var address by rememberSaveable(savedUrl) { mutableStateOf(savedUrl.orEmpty()) }
     var token by remember(savedUrl) { mutableStateOf("") } // Not saveable: a token must not end up in the saved instance state.
 
-    OutlinedTextField(
-        address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Mirror address") }, singleLine = true,
-        placeholder = { Text("https://mirror.example.com") },
+    LabeledField(
+        address, { address = it }, Modifier.fillMaxWidth(), label = "Mirror address", singleLine = true,
+        placeholder = "https://mirror.example.com",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
     )
     if (address.trim().startsWith("http://", ignoreCase = true)) {
@@ -154,9 +154,9 @@ private fun Connection(savedUrl: String?, enabled: Boolean, onConnect: (String, 
             color = MaterialTheme.colorScheme.error,
         )
     }
-    OutlinedTextField(
-        token, { token = it }, Modifier.fillMaxWidth(), label = { Text("Sync token") }, singleLine = true,
-        supportingText = if (savedUrl != null) ({ Text("Saved. Leave empty to keep it.") }) else null,
+    LabeledField(
+        token, { token = it }, Modifier.fillMaxWidth(), label = "Sync token", singleLine = true,
+        help = if (savedUrl != null) "Saved. Leave empty to keep it." else null,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
     )

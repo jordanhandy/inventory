@@ -12,7 +12,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +71,7 @@ fun LocationCombobox(
         },
         modifier = modifier,
     ) {
-        OutlinedTextField(
+        LabeledField(
             value = query,
             onValueChange = {
                 query = it
@@ -81,8 +80,8 @@ fun LocationCombobox(
                     onSelectLocation(null)
                 }
             },
-            label = { Text(label) },
-            placeholder = { Text(placeholder) },
+            label = label,
+            placeholder = placeholder,
             singleLine = true,
             trailingIcon = {
                 if (query.isNotEmpty() || selectedLocationId != null) {

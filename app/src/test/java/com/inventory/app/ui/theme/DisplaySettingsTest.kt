@@ -4,6 +4,8 @@ import android.app.Application
 import android.app.UiModeManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,5 +33,14 @@ class DisplaySettingsTest {
         DisplaySettings(context).mode = DisplayMode.SYSTEM
         assertEquals(UiModeManager.MODE_NIGHT_AUTO, system.applicationNightMode)
         assertEquals(DisplayMode.SYSTEM, DisplaySettings(context).mode)
+    }
+
+    @Test
+    fun `wallpaper colours are off until chosen and the choice survives a restart`() {
+        assertFalse(DisplaySettings(context).wallpaperColors)
+        DisplaySettings(context).wallpaperColors = true
+        assertTrue(DisplaySettings(context).wallpaperColors)
+        DisplaySettings(context).wallpaperColors = false
+        assertFalse(DisplaySettings(context).wallpaperColors)
     }
 }

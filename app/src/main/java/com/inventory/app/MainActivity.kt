@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            InventoryTheme {
+            InventoryTheme(dynamicColor = container.displaySettings.wallpaperColors) {
                 AppNavHost(container = container)
             }
         }

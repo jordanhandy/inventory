@@ -11,6 +11,7 @@ sealed interface Terms {
 class ThirdParty(val name: String, val license: String, val terms: Terms, val groups: List<String> = emptyList())
 
 private const val APACHE = "Apache License 2.0"
+private const val OFL = "SIL Open Font License 1.1"
 private const val BUNDLED = "licenses/bundled"
 private val APACHE_TEXT = Terms.Text("licenses/apache-2.0.txt")
 
@@ -23,6 +24,7 @@ val THIRD_PARTY: List<ThirdParty> = listOf(
     apache("Apache Commons Net", "commons-net"),
     apache("AutoValue annotations", "com.google.auto.value"),
     ThirdParty("Bouncy Castle", "MIT License", Terms.Text("licenses/bouncycastle.txt"), listOf("org.bouncycastle")),
+    ThirdParty("Bricolage Grotesque", OFL, Terms.Text("licenses/bricolage-ofl.txt")),
     apache("Coil", "io.coil-kt"),
     apache("Error Prone annotations", "com.google.errorprone"),
     apache("Firebase components and Google DataTransport", "com.google.firebase", "com.google.android.datatransport"),
@@ -36,6 +38,7 @@ val THIRD_PARTY: List<ThirdParty> = listOf(
     ),
     apache("Gson", "com.google.code.gson"),
     apache("Guava", "com.google.guava"),
+    ThirdParty("IBM Plex", OFL, Terms.Text("licenses/plex-ofl.txt")),
     apache("J2ObjC annotations", "com.google.j2objc"),
     apache("Jansi", "org.fusesource.jansi"),
     apache("javax.inject", "javax.inject"),

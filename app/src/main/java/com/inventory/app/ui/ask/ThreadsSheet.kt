@@ -19,7 +19,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inventory.app.ai.ChatThread
 import com.inventory.app.ai.MAX_CHAT_TITLE
+import com.inventory.app.ui.common.LabeledField
 import java.text.DateFormat
 import java.util.Date
 
@@ -80,7 +80,7 @@ internal fun ThreadsSheet(
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("Rename chat") },
-            text = { OutlinedTextField(title, { title = it.take(MAX_CHAT_TITLE) }, label = { Text("Name") }, singleLine = true) },
+            text = { LabeledField(title, { title = it.take(MAX_CHAT_TITLE) }, label = "Name", singleLine = true) },
             confirmButton = {
                 TextButton(onClick = { onRename(thread.id, title); renaming = null }, enabled = title.isNotBlank()) { Text("Rename") }
             },

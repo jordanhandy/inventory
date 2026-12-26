@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -36,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -57,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inventory.app.model.Location
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.LabeledField
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -122,7 +122,7 @@ fun LocationsScreen(
             state.errorMessage?.let { error ->
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -326,8 +326,8 @@ private fun LocationRowCard(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .weight(1f)
                 .clickable(onClick = onClick),
@@ -456,26 +456,25 @@ private fun LocationEditorDialog(
                         )
                     }
                 }
-                OutlinedTextField(
+                LabeledField(
                     value = name,
                     onValueChange = {
                         name = it
                         nameError = null
                         onClearError()
                     },
-                    label = { Text("Name") },
-                    isError = nameError != null,
-                    supportingText = nameError?.let { msg -> { Text(msg) } },
+                    label = "Name",
+                    error = nameError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                LabeledField(
                     value = description,
                     onValueChange = {
                         description = it
                         onClearError()
                     },
-                    label = { Text("Description") },
+                    label = "Description",
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )

@@ -2,6 +2,9 @@ package com.inventory.app.ui.theme
 
 import android.app.UiModeManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 enum class DisplayMode(val label: String, internal val nightMode: Int) {
     SYSTEM("System", UiModeManager.MODE_NIGHT_AUTO),
@@ -22,5 +25,15 @@ class DisplaySettings(context: Context) {
         set(value) {
             prefs.edit().putString("mode", value.name).apply()
             system.setApplicationNightMode(value.nightMode)
+        }
+
+    private var wallpaper by mutableStateOf(prefs.getBoolean("wallpaper_colors", false))
+
+    /** Material You colours in place of the app's own. The theme reads this, so a change shows at once. */
+    var wallpaperColors: Boolean
+        get() = wallpaper
+        set(value) {
+            prefs.edit().putBoolean("wallpaper_colors", value).apply()
+            wallpaper = value
         }
 }

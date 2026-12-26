@@ -42,7 +42,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -65,7 +64,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +73,8 @@ import com.inventory.app.ai.Availability
 import com.inventory.app.ai.MAX_QUESTION_CHARS
 import com.inventory.app.ai.OnDeviceProvider
 import com.inventory.app.ai.ProviderStatus
+import com.inventory.app.ui.common.OutlinedButton
+import com.inventory.app.ui.theme.MonoFont
 
 private val EXAMPLES = listOf("What is my inventory worth?", "Which warranties end soon?", "What is my most expensive item?")
 
@@ -332,7 +332,7 @@ private fun PromptText(prompt: AiPrompt) {
             Text("Hidden: " + prompt.redactions.entries.joinToString { "${it.key} (${it.value})" }, style = MaterialTheme.typography.bodyMedium)
         }
         SelectionContainer(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-            Text(prompt.fullText, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Text(prompt.fullText, style = MaterialTheme.typography.bodySmall, fontFamily = MonoFont)
         }
     }
 }
