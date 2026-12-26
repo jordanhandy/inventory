@@ -50,11 +50,9 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +88,8 @@ import com.inventory.app.model.Label
 import com.inventory.app.model.Location
 import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.SearchField
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.Chip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -233,7 +233,7 @@ fun ItemsScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -381,27 +381,27 @@ private fun FilterChipStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "archived") {
-            FilterChip(
+            Chip(
                 selected = showArchived,
                 onClick = onToggleArchived,
-                label = { Text("Show archived") },
-                leadingIcon = { Icon(Icons.Rounded.Archive, null, Modifier.size(16.dp)) },
+                text = "Show archived",
+                leading = { Icon(Icons.Rounded.Archive, null, Modifier.size(16.dp)) },
             )
         }
         items(locations, key = { "loc-${it.id}" }) { location ->
-            FilterChip(
+            Chip(
                 selected = selectedLocationId == location.id,
                 onClick = { onLocationSelected(location.id) },
-                label = { Text(location.name) },
-                leadingIcon = { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp)) },
+                text = location.name,
+                leading = { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp)) },
             )
         }
         items(labels, key = { "lbl-${it.id}" }) { label ->
-            FilterChip(
+            Chip(
                 selected = selectedLabelId == label.id,
                 onClick = { onLabelSelected(label.id) },
-                label = { Text(label.name) },
-                leadingIcon = {
+                text = label.name,
+                leading = {
                     Box(
                         modifier = Modifier
                             .size(10.dp)
@@ -444,11 +444,11 @@ private fun ItemCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            MaterialTheme.colorScheme.surfaceContainer
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -459,7 +459,7 @@ private fun ItemCard(
                 } else {
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.medium,
             )
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),

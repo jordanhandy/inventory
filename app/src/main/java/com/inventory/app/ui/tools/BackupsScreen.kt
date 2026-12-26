@@ -26,17 +26,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,6 +65,10 @@ import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.FOLDER_ACCESS
 import com.inventory.app.backup.SavedBackup
 import com.inventory.app.backup.newBackupId
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.Chip
+import com.inventory.app.ui.common.LabeledField
+import com.inventory.app.ui.common.OutlinedButton
 import com.inventory.app.ui.theme.MonoFont
 import java.io.IOException
 import java.text.DateFormat
@@ -167,10 +167,10 @@ fun BackupsScreen(viewModel: BackupsViewModel, onBack: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BackupFrequency.entries.forEach { f ->
-                    FilterChip(
+                    Chip(
+                        text = if (f == BackupFrequency.DAILY) "Daily" else "Weekly",
                         selected = settings.frequency == f,
                         onClick = { viewModel.update { it.copy(frequency = f) } },
-                        label = { Text(if (f == BackupFrequency.DAILY) "Daily" else "Weekly") },
                     )
                 }
             }
@@ -349,15 +349,15 @@ private fun ServerDialog(
                 kind?.command?.let {
                     SelectionContainer { Text(it, fontFamily = MonoFont, style = MaterialTheme.typography.bodySmall) }
                 }
-                OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true, enabled = !testing,
-                    placeholder = { Text(kind?.example.orEmpty()) },
+                LabeledField(address, { address = it }, label = "Address", singleLine = true, enabled = !testing,
+                    placeholder = kind?.example.orEmpty(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, enabled = !testing,
+                LabeledField(user, { user = it }, label = "User name", singleLine = true, enabled = !testing,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
-                OutlinedTextField(password, { password = it }, label = { Text(if (kind != null) "Password" else "New password") }, singleLine = true,
-                    enabled = !testing, supportingText = if (kind != null) null else { { Text("Leave empty to keep the saved one") } },
+                LabeledField(password, { password = it }, label = if (kind != null) "Password" else "New password", singleLine = true,
+                    enabled = !testing, help = if (kind != null) null else "Leave empty to keep the saved one",
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, enabled = !testing)
+                LabeledField(name, { name = it }, label = "Name (optional)", singleLine = true, enabled = !testing)
                 SettingSwitch("Only on unmetered Wi-Fi", unmeteredOnly, enabled = !testing) { unmeteredOnly = it }
                 Text("Each backup is sent and then read back to check it.", style = MaterialTheme.typography.bodySmall)
                 if (error != null) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
@@ -424,7 +424,7 @@ private fun EditDestinationDialog(target: BackupTarget, onSave: (BackupTarget) -
         title = { Text("Edit destination") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                LabeledField(name, { name = it }, label = "Name", singleLine = true)
                 Text(Uri.parse(target.address).lastPathSegment.orEmpty(), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onChangeFolder) { Text("Change folder") }
                 SettingSwitch("Only on unmetered Wi-Fi", unmeteredOnly) { unmeteredOnly = it }
@@ -480,10 +480,10 @@ private fun PassphraseDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text)
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-                OutlinedTextField(first, { first = it }, label = { Text("Passphrase") }, singleLine = true,
+                LabeledField(first, { first = it }, label = "Passphrase", singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = options)
                 if (confirmTwice) {
-                    OutlinedTextField(second, { second = it }, label = { Text("Repeat passphrase") }, singleLine = true,
+                    LabeledField(second, { second = it }, label = "Repeat passphrase", singleLine = true,
                         isError = second.isNotEmpty() && second != first,
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = options)
                 }

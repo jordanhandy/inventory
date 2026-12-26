@@ -44,8 +44,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +65,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.Chip
 import com.inventory.app.ui.theme.InventoryTheme
 import kotlinx.coroutines.delay
 import java.io.File
@@ -376,17 +376,17 @@ private fun MediaCaptureScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilterChip(
+                    Chip(
                         selected = mode == MediaCaptureActivity.MODE_PHOTO,
                         onClick = { if (!isRecording) mode = MediaCaptureActivity.MODE_PHOTO },
-                        label = { Text("Photo") },
-                        leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(18.dp)) },
+                        text = "Photo",
+                        leading = { Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(18.dp)) },
                     )
-                    FilterChip(
+                    Chip(
                         selected = mode == MediaCaptureActivity.MODE_VIDEO,
                         onClick = { if (!isRecording) mode = MediaCaptureActivity.MODE_VIDEO },
-                        label = { Text("Video") },
-                        leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp)) },
+                        text = "Video",
+                        leading = { Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp)) },
                     )
                 }
 

@@ -17,15 +17,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +47,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.inventory.app.ai.Availability
 import com.inventory.app.ai.LocalModel
+import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.LabeledField
+import com.inventory.app.ui.common.OutlinedButton
 import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,9 +111,9 @@ fun AiSettingsScreen(viewModel: AiSettingsViewModel, onBack: () -> Unit) {
 
             Heading("Local model")
             LocalModelInfo(state.model)
-            OutlinedTextField(
+            LabeledField(
                 hash, { hash = it }, Modifier.fillMaxWidth(), enabled = !state.importing,
-                label = { Text("Expected SHA-256 (optional)") }, singleLine = true,
+                label = "Expected SHA-256 (optional)", singleLine = true,
             )
             OutlinedButton(onClick = { pickModel.launch(arrayOf("*/*")) }, enabled = !state.importing, modifier = Modifier.fillMaxWidth()) {
                 Text(if (state.importing) "Importing…" else if (state.model == null) "Import model file" else "Replace model file")
@@ -172,15 +172,15 @@ private fun CloudSettings(state: AiSettingsUiState, viewModel: AiSettingsViewMod
             TextButton(onClick = viewModel::removeKey) { Text("Remove key") }
         }
     } else {
-        OutlinedTextField(
-            key, { key = it }, Modifier.fillMaxWidth(), label = { Text("OpenRouter API key") }, singleLine = true,
+        LabeledField(
+            key, { key = it }, Modifier.fillMaxWidth(), label = "OpenRouter API key", singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         )
         Button(onClick = { viewModel.saveKey(key); key = "" }, enabled = key.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save key") }
     }
-    OutlinedTextField(
-        model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true,
+    LabeledField(
+        model, { model = it }, Modifier.fillMaxWidth(), label = "Model", singleLine = true,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
     )
     if (model.trim() != state.settings.cloudModel) {

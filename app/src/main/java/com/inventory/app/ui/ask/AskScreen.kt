@@ -42,7 +42,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -74,6 +73,7 @@ import com.inventory.app.ai.Availability
 import com.inventory.app.ai.MAX_QUESTION_CHARS
 import com.inventory.app.ai.OnDeviceProvider
 import com.inventory.app.ai.ProviderStatus
+import com.inventory.app.ui.common.OutlinedButton
 import com.inventory.app.ui.theme.MonoFont
 
 private val EXAMPLES = listOf("What is my inventory worth?", "Which warranties end soon?", "What is my most expensive item?")
