@@ -707,7 +707,7 @@
         h('h3', { style: 'margin-top: 14px; font-size: 0.95rem;' }, 'Highest Value Assets'),
         h('ul', { className: 'home-list' }, ...topItems.map(({ item, lineValue, currency, locationPath }) => {
           const btn = h('button', { type: 'button', className: 'link-btn' }, item.name);
-          btn.addEventListener('click', () => openItemModal(item));
+          btn.addEventListener('click', () => openItemDrawer(item.id));
           return h('li', { className: 'home-row' },
             h('span', {}, btn, locationPath ? h('small', { className: 'meta-text' }, ' · ' + locationPath) : null),
             h('strong', { className: 'tabular' }, formatMoney(lineValue, currency)),
@@ -2809,7 +2809,7 @@
     $('backup-export-frame').addEventListener('load', showExportError);
 
     // Home & currency settings
-    $('home-add-item-btn')?.addEventListener('click', () => openItemModal(null));
+    $('home-add-item-btn')?.addEventListener('click', () => openItemDrawer(null));
     $('home-browse-items-btn')?.addEventListener('click', () => switchView('items'));
     $('settings-default-currency')?.addEventListener('change', async (e) => {
       try {

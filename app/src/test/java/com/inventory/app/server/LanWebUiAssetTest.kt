@@ -247,6 +247,15 @@ class LanWebUiAssetTest {
         }
 
     @Test
+    fun `home links open the item editor`() =
+        testServer {
+            val js = client.get("/app.js").bodyAsText()
+            assertFalse("openItemModal does not exist", js.contains("openItemModal("))
+            assertTrue(js.contains("btn.addEventListener('click', () => openItemDrawer(item.id))"))
+            assertTrue(js.contains("$('home-add-item-btn')?.addEventListener('click', () => openItemDrawer(null))"))
+        }
+
+    @Test
     fun `getStats accepts skipAuthRedirect and bootstrap suppresses unauthenticated 401 alert`() =
         testServer {
             val apiJs = client.get("/api.js").bodyAsText()
