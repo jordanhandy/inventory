@@ -1,56 +1,56 @@
 package com.inventory.app.ui.ask
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,19 +61,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inventory.app.ai.AiPrompt
 import com.inventory.app.ai.Availability
 import com.inventory.app.ai.MAX_QUESTION_CHARS
 import com.inventory.app.ai.OnDeviceProvider
 import com.inventory.app.ai.ProviderStatus
+import com.inventory.app.ui.common.AssetTag
+import com.inventory.app.ui.common.HeaderButton
 import com.inventory.app.ui.common.OutlinedButton
+import com.inventory.app.ui.common.PageBar
+import com.inventory.app.ui.common.Panel
 import com.inventory.app.ui.common.keepTouchesInside
 import com.inventory.app.ui.theme.MonoFont
 
@@ -111,22 +118,13 @@ fun AskScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    val title = state.threads.find { it.id == state.threadId }?.title
-                    Text(title ?: "Ask", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                actions = {
-                    if (state.exchanges.isNotEmpty()) {
-                        IconButton(onClick = viewModel::newChat, enabled = !state.busy) {
-                            Icon(Icons.Rounded.Add, contentDescription = "New chat")
-                        }
-                    }
-                    IconButton(onClick = { showThreads = true }, enabled = !state.busy && state.threads.isNotEmpty()) {
-                        Icon(Icons.Rounded.History, contentDescription = "Saved chats")
-                    }
-                },
-            )
+            PageBar(state.threads.find { it.id == state.threadId }?.title ?: "Ask") {
+                HeaderButton("History", { showThreads = true }, enabled = !state.busy && state.threads.isNotEmpty())
+                if (state.exchanges.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    HeaderButton("New", viewModel::newChat, enabled = !state.busy)
+                }
+            }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
@@ -134,8 +132,8 @@ fun AskScreen(
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = list,
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 if (state.exchanges.isEmpty()) {
                     item { Examples(enabled = state.providers.any { it.selected && it.availability == Availability.Ready }, onPick = ::send) }
@@ -148,7 +146,7 @@ fun AskScreen(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -156,16 +154,22 @@ fun AskScreen(
                     value = input,
                     onValueChange = { input = it.take(MAX_QUESTION_CHARS) },
                     modifier = Modifier.weight(1f).keepTouchesInside(),
-                    label = { Text("Ask about your inventory") },
+                    placeholder = { Text("Ask about your inventory") },
+                    shape = MaterialTheme.shapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send(input) }),
                 )
                 if (state.busy) {
-                    FilledIconButton(onClick = viewModel::stop, Modifier.size(48.dp)) { Icon(Icons.Rounded.Stop, contentDescription = "Stop") }
+                    FilledIconButton(onClick = viewModel::stop, Modifier.size(52.dp), shape = MaterialTheme.shapes.medium) { Icon(Icons.Rounded.Stop, contentDescription = "Stop") }
                 } else {
-                    FilledIconButton(onClick = { send(input) }, Modifier.size(48.dp), enabled = input.isNotBlank()) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
+                    FilledIconButton(onClick = { send(input) }, Modifier.size(52.dp), enabled = input.isNotBlank(), shape = MaterialTheme.shapes.medium) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Send")
                     }
                 }
             }
@@ -206,15 +210,26 @@ private fun ProviderPicker(providers: List<ProviderStatus>, enabled: Boolean, on
     if (providers.isEmpty()) return
     val selected = providers.firstOrNull { it.selected }
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box {
-            AssistChip(
+            Surface(
                 onClick = { open = true },
+                modifier = Modifier.fillMaxWidth().semantics { role = Role.DropdownList },
                 enabled = enabled,
-                label = { Text(selected?.provider?.displayName ?: "Choose a model") },
-                leadingIcon = { ProviderIcon(selected) },
-                trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, Modifier.size(18.dp)) },
-            )
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProviderIcon(selected)
+                    Text(selected?.provider?.displayName ?: "Choose a model", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                }
+            }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 providers.forEach { status ->
                     val problem = status.problem()
@@ -257,15 +272,13 @@ private fun ProviderIcon(status: ProviderStatus?) = Icon(
     Modifier.size(18.dp),
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Examples(enabled: Boolean, onPick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        EXAMPLES.forEach { SuggestionChip(onClick = { onPick(it) }, enabled = enabled, label = { Text(it) }) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EXAMPLES.forEach { example -> HeaderButton(example, { onPick(example) }, Modifier.fillMaxWidth(), enabled) }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExchangeView(
     exchange: Exchange,
@@ -277,54 +290,62 @@ private fun ExchangeView(
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
-            Modifier.align(Alignment.End).widthIn(max = 320.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = MaterialTheme.shapes.medium,
-        ) { Text(exchange.question, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyLarge) }
+            Modifier.align(Alignment.End).widthIn(max = 280.dp),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+        ) { Text(exchange.question, Modifier.padding(horizontal = 14.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge) }
 
-        if (exchange.answer.isNotEmpty()) {
-            // Announced once at the end, not for every streamed word.
-            val announce = if (exchange.done) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
-            SelectionContainer { Text(exchange.answer, announce, style = MaterialTheme.typography.bodyLarge) }
-        } else if (running) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text("Thinking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        exchange.error?.let {
-            Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error)
-        }
-        if (!running && exchange.interrupted) {
-            Text("Stopped before the end", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        if (exchange.notSaved) {
-            Text("This answer was not saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        if (exchange.links.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                exchange.links.forEach { link ->
-                    AssistChip(
-                        onClick = { onItemClick(link.itemId) },
-                        enabled = link.itemId !in missing,
-                        label = { Text("#${link.ref} ${link.name}") },
-                        leadingIcon = { Icon(Icons.Rounded.Inventory2, contentDescription = "Item", Modifier.size(18.dp)) },
-                    )
-                }
-                exchange.links.filter { it.locationId != null }.distinctBy { it.locationId }.forEach { link ->
-                    AssistChip(
-                        onClick = { onLocationClick(link.locationId!!) },
-                        enabled = link.locationId !in missing,
-                        label = { Text(link.location.orEmpty()) },
-                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = "Location", Modifier.size(18.dp)) },
-                    )
+        Panel {
+            if (exchange.answer.isNotEmpty()) {
+                // Announced once at the end, not for every streamed word.
+                val announce = if (exchange.done) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+                SelectionContainer { Text(exchange.answer, announce, style = MaterialTheme.typography.bodyLarge) }
+            } else if (running) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Thinking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            exchange.error?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error)
+            }
+            if (!running && exchange.interrupted) {
+                Text("Stopped before the end", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            if (exchange.notSaved) {
+                Text("This answer was not saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            exchange.links.forEach { link ->
+                AnswerLink(enabled = link.itemId !in missing, onClick = { onItemClick(link.itemId) }) {
+                    AssetTag("#${link.ref}")
+                    Text(link.name)
+                }
+            }
+            exchange.links.filter { it.locationId != null }.distinctBy { it.locationId }.forEach { link ->
+                AnswerLink(enabled = link.locationId !in missing, onClick = { onLocationClick(link.locationId!!) }) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = "Location", Modifier.size(18.dp))
+                    Text(link.location.orEmpty(), fontWeight = FontWeight.SemiBold)
+                }
+            }
+            exchange.prompt?.let { prompt ->
+                if (!running) AnswerLink(enabled = true, onClick = { onInspect(prompt) }) { Text("Inspect prompt", color = MaterialTheme.colorScheme.primary) }
+            }
         }
-        exchange.prompt?.let { if (!running) TextButton(onClick = { onInspect(it) }) { Text("Inspect prompt") } }
     }
 }
+
+@Composable
+private fun AnswerLink(enabled: Boolean, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier
+        .fillMaxWidth()
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .alpha(if (enabled) 1f else 0.5f)
+        .heightIn(min = 44.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+)
 
 @Composable
 private fun PromptText(prompt: AiPrompt) {
