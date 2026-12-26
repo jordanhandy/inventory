@@ -64,13 +64,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.inventory.app.model.ServerSession
+import com.inventory.app.ui.theme.MonoFont
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -430,7 +430,7 @@ private fun ConnectionQrCard(
                     )
                     Text(
                         text = url,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFont),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -502,7 +502,7 @@ private fun PairingPinCard(
                 Text(
                     text = formattedPin,
                     style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFont,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp,
                         fontFeatureSettings = "tnum",

@@ -47,4 +47,14 @@ class ThirdPartyLicensesTest {
             assertTrue(library, readLicense(assets, (notice!!.terms as Terms.Text).asset).size > 100)
         }
     }
+
+    @Test
+    fun `the fonts are listed with their license`() {
+        for (font in listOf("Bricolage Grotesque", "IBM Plex")) {
+            val entry = THIRD_PARTY.singleOrNull { it.name == font }
+            assertEquals(font, "SIL Open Font License 1.1", entry?.license)
+            val text = readLicense(assets, (entry!!.terms as Terms.Text).asset)
+            assertTrue(font, text.any { "SIL OPEN FONT LICENSE" in it })
+        }
+    }
 }

@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -70,6 +69,7 @@ import com.inventory.app.backup.BackupTarget
 import com.inventory.app.backup.FOLDER_ACCESS
 import com.inventory.app.backup.SavedBackup
 import com.inventory.app.backup.newBackupId
+import com.inventory.app.ui.theme.MonoFont
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
@@ -347,7 +347,7 @@ private fun ServerDialog(
             Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 kind?.help?.let { Text(it) }
                 kind?.command?.let {
-                    SelectionContainer { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                    SelectionContainer { Text(it, fontFamily = MonoFont, style = MaterialTheme.typography.bodySmall) }
                 }
                 OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true, enabled = !testing,
                     placeholder = { Text(kind?.example.orEmpty()) },
