@@ -9,13 +9,17 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,8 +27,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -38,13 +42,11 @@ import androidx.compose.material.icons.automirrored.rounded.LabelOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Tune
@@ -53,12 +55,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -78,20 +80,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
 import com.inventory.app.model.ItemDetail
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
+import com.inventory.app.model.LocationPathIndex
 import com.inventory.app.model.MediaBlobStore
 import com.inventory.app.model.SearchField
+import com.inventory.app.ui.common.AddButton
+import com.inventory.app.ui.common.AssetTag
 import com.inventory.app.ui.common.Button
 import com.inventory.app.ui.common.Chip
+import com.inventory.app.ui.common.HeaderButton
+import com.inventory.app.ui.common.ItemGroup
+import com.inventory.app.ui.common.MutedText
+import com.inventory.app.ui.common.PageBar
+import com.inventory.app.ui.common.groupByLocation
+import com.inventory.app.ui.common.isLargeText
+import com.inventory.app.ui.theme.MonoTag
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +129,8 @@ fun ItemsScreen(
     var showAddLabelDialog by remember { mutableStateOf(false) }
     var showRemoveLabelDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showLocationFilter by remember { mutableStateOf(false) }
+    var showLabelFilter by remember { mutableStateOf(false) }
     var showSearchFields by remember { mutableStateOf(false) }
 
     val searchFocus = remember { FocusRequester() }
@@ -151,43 +173,22 @@ fun ItemsScreen(
                     },
                 )
             } else {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("Items")
-                            if (!state.isLoading && state.errorMessage == null) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Text(
-                                        text = state.items.size.toString(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
+                PageBar("Items") {
+                    if (!state.isLoading && state.errorMessage == null && !isLargeText()) {
+                        MutedText(if (state.items.size == 1) "1 item" else "${state.items.size} items", Modifier.padding(end = 12.dp))
+                    }
+                    if (state.hasActiveFilters) {
+                        IconButton(onClick = viewModel::clearFilters) {
+                            Icon(Icons.Rounded.FilterListOff, contentDescription = "Clear filters")
                         }
-                    },
-                    actions = {
-                        if (state.hasActiveFilters) {
-                            IconButton(onClick = viewModel::clearFilters) {
-                                Icon(Icons.Rounded.FilterListOff, contentDescription = "Clear filters")
-                            }
-                        }
-                    },
-                )
+                    }
+                    HeaderButton("Select", viewModel::startSelection, enabled = state.items.isNotEmpty())
+                }
             }
         },
         floatingActionButton = {
             if (!state.isSelectionMode) {
-                FloatingActionButton(onClick = onAddItemClick) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add item")
-                }
+                AddButton("Add item", onAddItemClick)
             }
         },
         bottomBar = {
@@ -197,7 +198,7 @@ fun ItemsScreen(
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
                 BulkActionBar(
-                    enabled = !state.isApplyingBulkAction,
+                    enabled = !state.isApplyingBulkAction && state.selectedItemIds.isNotEmpty(),
                     onMoveClick = { showMoveDialog = true },
                     onAddLabelClick = { showAddLabelDialog = true },
                     onRemoveLabelClick = { showRemoveLabelDialog = true },
@@ -207,11 +208,12 @@ fun ItemsScreen(
                         viewModel.bulkSetArchived(shouldArchive)
                     },
                     archiveLabel = if (
-                        state.items.filter { it.item.id in state.selectedItemIds }.any { !it.item.archived }
+                        state.selectedItemIds.isNotEmpty() &&
+                        state.items.filter { it.item.id in state.selectedItemIds }.all { it.item.archived }
                     ) {
-                        "Archive"
-                    } else {
                         "Restore"
+                    } else {
+                        "Archive"
                     },
                     onDeleteClick = { showDeleteConfirm = true },
                 )
@@ -223,49 +225,25 @@ fun ItemsScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::onSearchQueryChange,
-                placeholder = { Text("Search items") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    Row {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                            }
-                        }
-                        IconButton(onClick = { showSearchFields = true }) {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = "Choose searched fields",
-                                tint = if (state.searchFields == SearchField.STANDARD) LocalContentColor.current else MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.small,
+            ItemSearchField(
+                query = state.searchQuery,
+                onQueryChange = viewModel::onSearchQueryChange,
+                standardFields = state.searchFields == SearchField.STANDARD,
+                onFieldsClick = { showSearchFields = true },
+                modifier = Modifier.padding(horizontal = 20.dp).focusRequester(searchFocus),
+            )
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .focusRequester(searchFocus),
-            )
-
-            FilterChipStrip(
-                locations = state.locations,
-                labels = state.labels,
-                selectedLocationId = state.selectedLocationId,
-                selectedLabelId = state.selectedLabelId,
-                showArchived = state.showArchived,
-                onLocationSelected = { id ->
-                    viewModel.onLocationFilterChange(if (state.selectedLocationId == id) null else id)
-                },
-                onLabelSelected = { id ->
-                    viewModel.onLabelFilterChange(if (state.selectedLabelId == id) null else id)
-                },
-                onToggleArchived = { viewModel.onShowArchivedChange(!state.showArchived) },
-            )
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val location = state.locations.find { it.id == state.selectedLocationId }
+                val label = state.labels.find { it.id == state.selectedLabelId }
+                Chip(location?.name ?: "Location", state.selectedLocationId != null, { showLocationFilter = true }, Modifier.widthIn(max = 220.dp), menu = true)
+                Chip(label?.name ?: "Label", state.selectedLabelId != null, { showLabelFilter = true }, Modifier.widthIn(max = 220.dp), menu = true)
+                Chip("Archived", state.showArchived, { viewModel.onShowArchivedChange(!state.showArchived) })
+            }
 
             when {
                 state.isLoading -> {
@@ -287,26 +265,36 @@ fun ItemsScreen(
                     )
                 }
                 else -> {
+                    // A search keeps the best match first, so it has no headings.
+                    val searching = state.searchQuery.isNotBlank()
+                    val paths = remember(state.locations) { LocationPathIndex(state.locations) }
+                    val groups = remember(state.items, state.locations, searching) {
+                        if (searching) listOf(ItemGroup(null, "", state.items)) else groupByLocation(state.items, state.locations)
+                    }
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(state.items, key = { it.item.id }) { detail ->
-                            ItemCard(
-                                detail = detail,
-                                blobStore = viewModel.blobStore,
-                                selected = detail.item.id in state.selectedItemIds,
-                                selectionMode = state.isSelectionMode,
-                                onClick = {
-                                    if (state.isSelectionMode) {
-                                        viewModel.toggleItemSelection(detail.item.id)
-                                    } else {
-                                        onItemClick(detail.item.id)
-                                    }
-                                },
-                                onLongClick = { viewModel.toggleItemSelection(detail.item.id) },
-                            )
+                        groups.forEach { group ->
+                            if (!searching) item(key = "heading-${group.locationId}") { GroupHeading(group.path) }
+                            items(group.items, key = { it.item.id }) { detail ->
+                                ItemCard(
+                                    detail = detail,
+                                    locationPath = if (searching) detail.item.locationId?.let(paths::displayPath) else null,
+                                    blobStore = viewModel.blobStore,
+                                    selected = detail.item.id in state.selectedItemIds,
+                                    selectionMode = state.isSelectionMode,
+                                    onClick = {
+                                        if (state.isSelectionMode) {
+                                            viewModel.toggleItemSelection(detail.item.id)
+                                        } else {
+                                            onItemClick(detail.item.id)
+                                        }
+                                    },
+                                    onLongClick = { viewModel.toggleItemSelection(detail.item.id) },
+                                )
+                            }
                         }
                     }
                 }
@@ -317,12 +305,43 @@ fun ItemsScreen(
     if (showMoveDialog) {
         LocationPickerDialog(
             title = "Move ${state.selectedItemIds.size} selected",
+            noneText = "No location",
             locations = state.locations,
             onSelect = { locationId ->
                 showMoveDialog = false
                 viewModel.bulkMoveLocation(locationId)
             },
             onDismiss = { showMoveDialog = false },
+        )
+    }
+
+    if (showLocationFilter) {
+        LocationPickerDialog(
+            title = "Location",
+            noneText = "All locations",
+            locations = state.locations,
+            onSelect = { locationId ->
+                showLocationFilter = false
+                viewModel.onLocationFilterChange(locationId)
+            },
+            onDismiss = { showLocationFilter = false },
+        )
+    }
+
+    if (showLabelFilter) {
+        LabelPickerDialog(
+            title = "Label",
+            labels = state.labels,
+            emptyText = "No labels available.",
+            onAll = {
+                showLabelFilter = false
+                viewModel.onLabelFilterChange(null)
+            },
+            onSelect = { labelId ->
+                showLabelFilter = false
+                viewModel.onLabelFilterChange(labelId)
+            },
+            onDismiss = { showLabelFilter = false },
         )
     }
 
@@ -379,58 +398,72 @@ fun ItemsScreen(
 }
 
 @Composable
-private fun FilterChipStrip(
-    locations: List<Location>,
-    labels: List<Label>,
-    selectedLocationId: String?,
-    selectedLabelId: String?,
-    showArchived: Boolean,
-    onLocationSelected: (String) -> Unit,
-    onLabelSelected: (String) -> Unit,
-    onToggleArchived: () -> Unit,
+private fun ItemSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    standardFields: Boolean,
+    onFieldsClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "archived") {
-            Chip(
-                selected = showArchived,
-                onClick = onToggleArchived,
-                text = "Show archived",
-                leading = { Icon(Icons.Rounded.Archive, null, Modifier.size(16.dp)) },
-            )
-        }
-        items(locations, key = { "loc-${it.id}" }) { location ->
-            Chip(
-                selected = selectedLocationId == location.id,
-                onClick = { onLocationSelected(location.id) },
-                text = location.name,
-                leading = { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp)) },
-            )
-        }
-        items(labels, key = { "lbl-${it.id}" }) { label ->
-            Chip(
-                selected = selectedLabelId == label.id,
-                onClick = { onLabelSelected(label.id) },
-                text = label.name,
-                leading = {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary)),
+    val scheme = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text("Search items", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = {
+            Row {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") }
+                }
+                IconButton(onClick = onFieldsClick) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = "Choose searched fields",
+                        tint = if (standardFields) LocalContentColor.current else scheme.primary,
                     )
-                },
-            )
-        }
-    }
+                }
+            }
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        // The field draws its own thin border. The one below is 2 dp in both states.
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = scheme.surfaceContainer,
+            unfocusedContainerColor = scheme.surfaceContainer,
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.hasFocus }
+            .border(2.dp, if (focused) scheme.primary else scheme.onSurface, MaterialTheme.shapes.medium),
+    )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Shown in capitals. Screen readers get the normal path, because some spell out capitals. */
+@Composable
+private fun GroupHeading(path: String) = Row(
+    modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 4.dp)
+        .height(IntrinsicSize.Min)
+        .clearAndSetSemantics {
+            heading()
+            contentDescription = path
+        },
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Box(Modifier.width(4.dp).fillMaxHeight().background(MaterialTheme.colorScheme.tertiaryContainer))
+    Text(path.uppercase(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MonoTag)
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ItemCard(
     detail: ItemDetail,
+    locationPath: String?,
     blobStore: MediaBlobStore,
     selected: Boolean,
     selectionMode: Boolean,
@@ -438,237 +471,82 @@ private fun ItemCard(
     onLongClick: () -> Unit,
 ) {
     val item = detail.item
-    val primaryAttachment = detail.attachments.firstOrNull { it.isPrimary && it.kind == AttachmentKind.PHOTO }
-        ?: detail.attachments.firstOrNull { it.kind == AttachmentKind.PHOTO }
-        ?: detail.attachments.firstOrNull { it.isPrimary }
-        ?: detail.attachments.firstOrNull()
-    val thumbModel = primaryAttachment?.let { att ->
-        val thumb = blobStore.thumbFileFor(att.sha256)
-        when {
-            thumb.exists() -> thumb
-            att.kind == AttachmentKind.PHOTO -> blobStore.fileFor(att.sha256).takeIf { it.exists() }
-            else -> null
-        }
-    }
-    val imageBorderColor = if (isSystemInDarkTheme()) {
-        Color.White.copy(alpha = 0.1f)
-    } else {
-        Color.Black.copy(alpha = 0.1f)
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
+    val scheme = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                },
-                shape = MaterialTheme.shapes.medium,
-            )
-            .clip(MaterialTheme.shapes.medium)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .clip(shape)
+            .background(if (selected) scheme.primaryContainer else scheme.surfaceContainer)
+            .then(if (selected) Modifier.border(2.dp, scheme.primary, shape) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .semantics { if (selectionMode) this.selected = selected }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Box(
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(scheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, imageBorderColor, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (thumbModel != null) {
-                    AsyncImage(
-                        model = thumbModel,
-                        contentDescription = item.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Inventory2,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Selected",
-                            tint = Color.White,
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (item.archived) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(6.dp),
-                        ) {
-                            Text(
-                                text = "Archived",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    detail.location?.let { loc ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    text = loc.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = "Qty ${item.quantity}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    item.purchasePriceCents?.let { cents ->
-                        Text(
-                            text = ItemsViewModel.formatCurrency(cents, item.currency),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (detail.attachments.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AttachFile,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = detail.attachments.size.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                if (detail.labels.isNotEmpty() || item.manufacturer.isNotBlank() || item.modelNumber.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val subtitle = listOf(item.manufacturer, item.modelNumber)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" ")
-                        if (subtitle.isNotBlank()) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        detail.labels.take(2).forEach { label ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(parseHexColor(label.colorHex, MaterialTheme.colorScheme.primary)),
-                                )
-                                Text(
-                                    text = label.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        if (detail.labels.size > 2) {
-                            Text(
-                                text = "+${detail.labels.size - 2}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (selectionMode) {
-                Checkbox(checked = selected, onCheckedChange = { onClick() })
+            val thumbnail = detail.primaryAttachment()?.let(blobStore::thumbnailFor)
+            if (thumbnail != null) {
+                AsyncImage(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = scheme.onSurfaceVariant)
             }
         }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (locationPath != null) MutedText(locationPath, maxLines = 2)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val labels = detail.labels.take(2).joinToString { it.name } + if (detail.labels.size > 2) " +${detail.labels.size - 2}" else ""
+                MutedText(
+                    listOfNotNull(
+                        labels.takeIf { it.isNotEmpty() },
+                        "Qty ${item.quantity}",
+                        item.purchasePriceCents?.let { ItemsViewModel.formatCurrency(it, item.currency) },
+                    ).joinToString(" · "),
+                    maxLines = 2,
+                )
+                if (detail.attachments.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AttachFile, contentDescription = "Attachments", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        MutedText(detail.attachments.size.toString())
+                    }
+                }
+                if (item.archived) ArchivedTag(Modifier.align(Alignment.CenterVertically))
+                if (isLargeText()) item.assetId?.takeIf { it.isNotBlank() }?.let { AssetTag(it) }
+            }
+        }
+        if (!isLargeText()) item.assetId?.takeIf { it.isNotBlank() }?.let { AssetTag(it, Modifier.widthIn(max = 110.dp)) }
+        if (selectionMode) Checkbox(checked = selected, onCheckedChange = null)
     }
 }
+
+@Composable
+internal fun ArchivedTag(modifier: Modifier = Modifier) = Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(6.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Text("Archived", Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
+}
+
+/** The attachment that stands for the item: the primary photo, then any photo, then any file. */
+internal fun ItemDetail.primaryAttachment(): Attachment? =
+    attachments.firstOrNull { it.isPrimary && it.kind == AttachmentKind.PHOTO }
+        ?: attachments.firstOrNull { it.kind == AttachmentKind.PHOTO }
+        ?: attachments.firstOrNull { it.isPrimary }
+        ?: attachments.firstOrNull()
+
+internal fun MediaBlobStore.thumbnailFor(attachment: Attachment): File? =
+    thumbFileFor(attachment.sha256).takeIf { it.exists() }
+        ?: fileFor(attachment.sha256).takeIf { attachment.kind == AttachmentKind.PHOTO && it.exists() }
 
 @Composable
 private fun BulkActionBar(
@@ -837,6 +715,7 @@ private fun ItemsErrorState(
 @Composable
 private fun LocationPickerDialog(
     title: String,
+    noneText: String,
     locations: List<Location>,
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
@@ -863,7 +742,7 @@ private fun LocationPickerDialog(
                             onClick = { onSelect(null) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("No location", modifier = Modifier.fillMaxWidth())
+                            Text(noneText, modifier = Modifier.fillMaxWidth())
                         }
                     }
                     items(filtered, key = { it.id }) { opt ->
@@ -887,6 +766,7 @@ private fun LabelPickerDialog(
     title: String,
     labels: List<Label>,
     emptyText: String,
+    onAll: (() -> Unit)? = null,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -898,6 +778,13 @@ private fun LabelPickerDialog(
                 Text(emptyText)
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    if (onAll != null) {
+                        item(key = "all") {
+                            TextButton(onClick = onAll, modifier = Modifier.fillMaxWidth()) {
+                                Text("All labels", modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                     items(labels, key = { it.id }) { label ->
                         TextButton(
                             onClick = { onSelect(label.id) },

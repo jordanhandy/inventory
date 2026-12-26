@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -168,6 +169,20 @@ fun BluePanel(
     }
 }
 
+@Composable
+fun MutedText(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
+    text,
+    modifier,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodySmall,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+)
+
+/** Rows with two texts side by side have no room for large text and put them below each other. */
+@Composable
+fun isLargeText() = LocalDensity.current.fontScale > 1.3f
+
 /** One line that gets smaller until it fits, for amounts and names that must not be cut. */
 @Composable
 fun FitText(text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, color: Color = Color.Unspecified) {
@@ -189,9 +204,9 @@ fun SectionHeading(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
 @Composable
-fun AssetTag(text: String, modifier: Modifier = Modifier) =
+fun AssetTag(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) =
     Surface(modifier, RoundedCornerShape(6.dp), MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) {
-        Text(text, Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MonoTag, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MonoTag, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 
 /** The label is part of the text field, so screen readers announce it and a tap on it opens the keyboard. */

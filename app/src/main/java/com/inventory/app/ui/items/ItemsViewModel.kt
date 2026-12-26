@@ -57,13 +57,15 @@ data class ItemsUiState(
     val selectedLabelId: String? = null,
     val showArchived: Boolean = false,
     val defaultCurrency: String = CurrencySettingsStore.DEFAULT_CURRENCY,
+    /** Selection was started with the Select button, so it stays on without a selected item. */
+    val selecting: Boolean = false,
     val selectedItemIds: Set<String> = emptySet(),
     val isApplyingBulkAction: Boolean = false,
     val isImportingMedia: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 ) {
-    val isSelectionMode: Boolean get() = selectedItemIds.isNotEmpty()
+    val isSelectionMode: Boolean get() = selecting || selectedItemIds.isNotEmpty()
     val hasActiveFilters: Boolean
         get() = searchQuery.isNotBlank() || selectedLocationId != null || selectedLabelId != null || showArchived
 }
@@ -288,6 +290,10 @@ class ItemsViewModel(
         }
     }
 
+    fun startSelection() {
+        _uiState.update { it.copy(selecting = true) }
+    }
+
     fun selectAllVisible() {
         _uiState.update { state ->
             state.copy(selectedItemIds = state.items.map { it.item.id }.toSet())
@@ -295,7 +301,7 @@ class ItemsViewModel(
     }
 
     fun clearSelection() {
-        _uiState.update { it.copy(selectedItemIds = emptySet()) }
+        _uiState.update { it.copy(selecting = false, selectedItemIds = emptySet()) }
     }
 
     fun bulkMoveLocation(locationId: String?) =
@@ -325,6 +331,7 @@ class ItemsViewModel(
                 val count = repository.applyBulkAction(ids, action)
                 _uiState.update {
                     it.copy(
+                        selecting = false,
                         selectedItemIds = emptySet(),
                         isApplyingBulkAction = false,
                         statusMessage = "$verb $count ${if (count == 1) "item" else "items"}",

@@ -214,6 +214,51 @@ class ItemsViewModelTest {
     }
 
     @Test
+    fun startSelection_staysOnWithoutItemsUntilCleared() = runTest(testDispatcher) {
+        seedSampleData()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.startSelection()
+        assertTrue(vm.uiState.value.isSelectionMode)
+        assertTrue(vm.uiState.value.selectedItemIds.isEmpty())
+
+        vm.toggleItemSelection("item-drill")
+        vm.toggleItemSelection("item-drill")
+        assertTrue(vm.uiState.value.isSelectionMode)
+
+        vm.clearSelection()
+        assertFalse(vm.uiState.value.isSelectionMode)
+    }
+
+    @Test
+    fun startSelection_endsAfterBulkAction() = runTest(testDispatcher) {
+        seedSampleData()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.startSelection()
+        vm.toggleItemSelection("item-drill")
+        vm.bulkMoveLocation("loc-office")
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isSelectionMode)
+    }
+
+    @Test
+    fun longPressSelection_endsWithLastItem() = runTest(testDispatcher) {
+        seedSampleData()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.toggleItemSelection("item-drill")
+        assertTrue(vm.uiState.value.isSelectionMode)
+        vm.toggleItemSelection("item-drill")
+
+        assertFalse(vm.uiState.value.isSelectionMode)
+    }
+
+    @Test
     fun bulkAddRemoveLabelAndArchive_applyCorrectly() = runTest(testDispatcher) {
         seedSampleData()
         val vm = createViewModel()

@@ -39,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -58,10 +57,12 @@ import com.inventory.app.ui.common.AddButton
 import com.inventory.app.ui.common.BluePanel
 import com.inventory.app.ui.common.Button
 import com.inventory.app.ui.common.FitText
+import com.inventory.app.ui.common.MutedText
 import com.inventory.app.ui.common.OutlinedButton
 import com.inventory.app.ui.common.PageBar
 import com.inventory.app.ui.common.Panel
 import com.inventory.app.ui.common.SectionHeading
+import com.inventory.app.ui.common.isLargeText
 import com.inventory.app.ui.theme.MonoTag
 
 @Composable
@@ -263,9 +264,6 @@ private fun LocationTile(row: LocationReportRow, defaultCurrency: String, modifi
     }
 
 @Composable
-private fun isLargeText() = LocalDensity.current.fontScale > 1.3f
-
-@Composable
 private fun TopItem(item: TopValuedItem, onClick: () -> Unit) {
     val price = formatMoney(item.lineValueCents, item.currency)
     Surface(onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -327,15 +325,6 @@ private fun LocationList(rows: List<LocationReportRow>, defaultCurrency: String,
         }
     }
 }
-
-@Composable
-private fun MutedText(text: String, maxLines: Int = Int.MAX_VALUE) = Text(
-    text,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    style = MaterialTheme.typography.bodySmall,
-    maxLines = maxLines,
-    overflow = TextOverflow.Ellipsis,
-)
 
 private fun itemCount(count: Int) = "$count ${if (count == 1) "item" else "items"}"
 
