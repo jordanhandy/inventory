@@ -16,7 +16,20 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -126,26 +139,27 @@ fun ToolsScreen(
         ) {
             ToolGroup(
                 "Your data",
-                ToolRow("Backups", onClick = onOpenBackups),
-                ToolRow("LAN server", if (serverState.running) "On" else "Off", onOpenServer),
-                ToolRow("Web sync", "Read-only copy", onOpenWebSync),
+                ToolRow("Backups", Icons.Outlined.Backup, onClick = onOpenBackups),
+                ToolRow("LAN server", Icons.Outlined.Wifi, if (serverState.running) "On" else "Off", onOpenServer),
+                ToolRow("Web sync", Icons.Outlined.CloudSync, "Read-only copy", onOpenWebSync),
             )
             ToolGroup(
                 "Import/Export",
-                ToolRow("Homebox import", "CSV or ZIP", onOpenImportWizard),
-                ToolRow("Export for Homebox", "CSV") { exportCsvLauncher.launch("catalogic-homebox-export.csv") },
+                ToolRow("Homebox import", Icons.Outlined.FileDownload, "CSV or ZIP", onOpenImportWizard),
+                ToolRow("Export for Homebox", Icons.Outlined.FileUpload, "CSV") { exportCsvLauncher.launch("catalogic-homebox-export.csv") },
             )
             ToolGroup(
                 "Set up",
-                ToolRow("Labels", if (state.labelsLoading) "" else state.labels.size.toString(), onOpenLabels),
-                ToolRow("AI assistant", onClick = onOpenAiSettings),
-                ToolRow("Default currency", currency) { sheet = ToolSheet.CURRENCY },
-                ToolRow("Display", display.mode.label) { sheet = ToolSheet.DISPLAY },
+                ToolRow("Labels", Icons.AutoMirrored.Outlined.Label, if (state.labelsLoading) "" else state.labels.size.toString(), onOpenLabels),
+                ToolRow("AI assistant", Icons.Outlined.AutoAwesome, onClick = onOpenAiSettings),
+                ToolRow("Default currency", Icons.Outlined.Payments, currency) { sheet = ToolSheet.CURRENCY },
+                ToolRow("Display", Icons.Outlined.Palette, display.mode.label) { sheet = ToolSheet.DISPLAY },
                 ToolRow(
                     "Storage",
+                    Icons.Outlined.Storage,
                     state.storageStats?.let { "${formatStorageBytes(it.mediaBytes)} used" } ?: if (state.storageError != null) "Could not load" else "",
                 ) { sheet = ToolSheet.STORAGE },
-                ToolRow("About", "Version, licenses", onOpenAbout),
+                ToolRow("About", Icons.Outlined.Info, "Version, licenses", onOpenAbout),
             )
         }
     }
@@ -168,7 +182,12 @@ fun ToolsScreen(
 
 private enum class ToolSheet { CURRENCY, DISPLAY, STORAGE }
 
-private class ToolRow(val name: String, val value: String = "", val onClick: () -> Unit)
+private class ToolRow(
+    val name: String,
+    val icon: ImageVector,
+    val value: String = "",
+    val onClick: () -> Unit,
+)
 
 @Composable
 private fun ToolGroup(title: String, vararg rows: ToolRow) {
@@ -190,8 +209,22 @@ private fun ToolGroup(title: String, vararg rows: ToolRow) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(
+                        imageVector = row.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                     Text(row.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(row.value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (row.value.isNotEmpty()) {
+                        Text(row.value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }

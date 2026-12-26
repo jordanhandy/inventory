@@ -657,6 +657,10 @@ input[type="radio"] {
 }
 
 .nav-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
   min-block-size: 44px;
   padding: 0 var(--space-3);
   border: none;

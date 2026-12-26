@@ -116,19 +116,49 @@
 
       <div id="nav-menu" class="nav-menu">
         <nav id="primary-nav" class="primary-nav" aria-label="Primary">
-          <button type="button" class="nav-tab is-active" data-view="home" aria-current="page">Home</button>
-          <button type="button" class="nav-tab" data-view="items">Items</button>
-          <button type="button" class="nav-tab" data-view="locations">Locations</button>
-          <button type="button" class="nav-tab" data-view="labels">Labels</button>
-          <button type="button" class="nav-tab" data-view="ask">Ask AI</button>
-          <button type="button" class="nav-tab" data-view="import">Import/Export</button>
-          <button type="button" class="nav-tab" data-view="backups">Backups</button>
-          <button type="button" class="nav-tab" data-view="sessions">Storage &amp; Sessions</button>
+          <button type="button" class="nav-tab is-active" data-view="home" aria-current="page">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg>
+            <span>Home</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="items">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>
+            <span>Items</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="locations">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+            <span>Locations</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="labels">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L3 13V4h9l8.59 8.59a2 2 0 0 1 0 .82Z"/><circle cx="7.5" cy="8.5" r="1.25"/></svg>
+            <span>Labels</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="ask">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>
+            <span>Ask AI</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="import">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span>Import/Export</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="backups">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M21 3v5h-5"/></svg>
+            <span>Backups</span>
+          </button>
+          <button type="button" class="nav-tab" data-view="sessions">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
+            <span>Storage &amp; Sessions</span>
+          </button>
         </nav>
         <div class="nav-tools">
           <select id="theme-select" aria-label="Theme"><option value="">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
-          <button id="refresh-all-btn" type="button" class="nav-tab" aria-label="Refresh data">Refresh</button>
-          <button id="logout-btn" type="button" class="nav-tab">Log out</button>
+          <button id="refresh-all-btn" type="button" class="nav-tab" aria-label="Refresh data">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span>Refresh</span>
+          </button>
+          <button id="logout-btn" type="button" class="nav-tab">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
+            <span>Log out</span>
+          </button>
         </div>
       </div>
     </header>
