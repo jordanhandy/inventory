@@ -288,6 +288,18 @@ class ItemsViewModelTest {
     }
 
     @Test
+    fun validationErrors_nameTheSectionsThatHoldThem() {
+        assertEquals(emptySet<EditorSection>(), ItemValidationErrors().sections)
+        assertEquals(emptySet<EditorSection>(), ItemValidationErrors(nameError = "Required", quantityError = "Bad").sections)
+        assertEquals(setOf(EditorSection.PURCHASE), ItemValidationErrors(priceError = "Bad").sections)
+        assertEquals(setOf(EditorSection.PURCHASE), ItemValidationErrors(currencyError = "Bad").sections)
+        assertEquals(
+            setOf(EditorSection.PURCHASE, EditorSection.NOTES),
+            ItemValidationErrors(priceError = "Bad", customFieldsError = "Bad").sections,
+        )
+    }
+
+    @Test
     fun saveItem_validatesRequiredNameQuantityPriceAndCustomFields() = runTest(testDispatcher) {
         val vm = createViewModel()
 

@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -20,25 +19,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.inventory.app.ui.common.FitText
 import java.io.File
 
 /** Collects files for an item that does not exist yet. */
@@ -68,13 +71,16 @@ internal fun FilePicker(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val button = Modifier.weight(1f)
-            PickButton("Camera", Icons.Rounded.PhotoCamera, enabled, button) {
+            PickButton("Photo", enabled, button) {
                 camera.launch(MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_PHOTO))
             }
-            PickButton("Photos", Icons.Rounded.PhotoLibrary, enabled, button) {
+            PickButton("Video", enabled, button) {
+                camera.launch(MediaCaptureActivity.createIntent(context, MediaCaptureActivity.MODE_VIDEO))
+            }
+            PickButton("Gallery", enabled, button) {
                 gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
-            PickButton("Files", Icons.Rounded.AttachFile, enabled, button) { documents.launch(arrayOf("*/*")) }
+            PickButton("Files", enabled, button) { documents.launch(arrayOf("*/*")) }
         }
         if (files.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,15 +118,31 @@ internal fun FilePicker(
 }
 
 @Composable
-private fun PickButton(label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
-    FilledTonalButton(
+private fun PickButton(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val outline = MaterialTheme.colorScheme.primary
+    Surface(
         onClick = onClick,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.heightIn(min = 88.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier
+            .height(76.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .drawWithContent {
+                drawContent()
+                val width = 2.dp.toPx()
+                drawRoundRect(
+                    color = outline,
+                    topLeft = Offset(width / 2, width / 2),
+                    size = Size(size.width - width, size.height - width),
+                    cornerRadius = CornerRadius(14.dp.toPx() - width / 2),
+                    style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                )
+            },
     ) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
-            Text(label, maxLines = 1)
+        Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            FitText(label, style = MaterialTheme.typography.titleSmall)
         }
     }
+}

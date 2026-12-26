@@ -74,6 +74,7 @@ import com.inventory.app.ai.MAX_QUESTION_CHARS
 import com.inventory.app.ai.OnDeviceProvider
 import com.inventory.app.ai.ProviderStatus
 import com.inventory.app.ui.common.OutlinedButton
+import com.inventory.app.ui.common.keepTouchesInside
 import com.inventory.app.ui.theme.MonoFont
 
 private val EXAMPLES = listOf("What is my inventory worth?", "Which warranties end soon?", "What is my most expensive item?")
@@ -154,7 +155,7 @@ fun AskScreen(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it.take(MAX_QUESTION_CHARS) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).keepTouchesInside(),
                     label = { Text("Ask about your inventory") },
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),

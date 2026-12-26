@@ -110,6 +110,7 @@ import com.inventory.app.ui.common.MutedText
 import com.inventory.app.ui.common.PageBar
 import com.inventory.app.ui.common.groupByLocation
 import com.inventory.app.ui.common.isLargeText
+import com.inventory.app.ui.common.keepTouchesInside
 import com.inventory.app.ui.theme.MonoTag
 import java.io.File
 
@@ -435,7 +436,9 @@ private fun ItemSearchField(
             focusedBorderColor = Color.Transparent,
             unfocusedBorderColor = Color.Transparent,
         ),
-        modifier = modifier
+        modifier = Modifier
+            .keepTouchesInside()
+            .then(modifier)
             .fillMaxWidth()
             .onFocusChanged { focused = it.hasFocus }
             .border(2.dp, if (focused) scheme.primary else scheme.onSurface, MaterialTheme.shapes.medium),
@@ -734,7 +737,7 @@ private fun LocationPickerDialog(
                     onValueChange = { query = it },
                     placeholder = { Text("Search locations…") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
                 )
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
                     item(key = "none") {

@@ -116,6 +116,21 @@ data class ItemValidationErrors(
             priceError != null ||
             currencyError != null ||
             customFieldsError != null
+
+    /** The sections of the editor that hold a field with an error. */
+    val sections: Set<EditorSection>
+        get() = setOfNotNull(
+            EditorSection.PURCHASE.takeIf { priceError != null || currencyError != null },
+            EditorSection.NOTES.takeIf { customFieldsError != null },
+        )
+}
+
+/** The parts of the editor that open and close, in the order in which they are shown. */
+enum class EditorSection(val title: String) {
+    DESCRIPTION("Description and labels"),
+    MAKER("Manufacturer, model number, serial number"),
+    PURCHASE("Purchase and warranty"),
+    NOTES("Notes and custom fields"),
 }
 
 sealed interface ItemSaveResult {

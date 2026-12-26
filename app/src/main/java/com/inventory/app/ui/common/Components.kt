@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -209,6 +210,12 @@ fun AssetTag(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) =
         Text(text, Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MonoTag, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 
+/**
+ * For every text field. Compose lets a field take touches up to 40 dp above and below itself, so that a stylus can start there.
+ * That blocks buttons and fields nearby. A clipped layer ends the touch area at the edge of the field.
+ */
+fun Modifier.keepTouchesInside() = clipToBounds()
+
 /** The label is part of the text field, so screen readers announce it and a tap on it opens the keyboard. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -243,7 +250,7 @@ fun LabeledField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.semantics(mergeDescendants = true) { if (isError) error(error ?: "Invalid input") },
+        modifier = Modifier.keepTouchesInside().then(modifier).semantics(mergeDescendants = true) { if (isError) error(error ?: "Invalid input") },
         enabled = enabled,
         readOnly = readOnly,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
