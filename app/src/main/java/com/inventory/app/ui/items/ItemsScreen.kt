@@ -44,9 +44,11 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Tune
@@ -94,6 +96,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.BulkFieldUpdate
+import com.inventory.app.model.BulkItemAction
 import com.inventory.app.model.ItemDetail
 import com.inventory.app.model.Label
 import com.inventory.app.model.Location
@@ -130,6 +134,8 @@ fun ItemsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showMoveDialog by remember { mutableStateOf(false) }
+    var showBulkEditDialog by remember { mutableStateOf(false) }
+    var showBulkAssetIdDialog by remember { mutableStateOf(false) }
     var showAddLabelDialog by remember { mutableStateOf(false) }
     var showRemoveLabelDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -206,6 +212,8 @@ fun ItemsScreen(
                 BulkActionBar(
                     enabled = !state.isApplyingBulkAction && state.selectedItemIds.isNotEmpty(),
                     onMoveClick = { showMoveDialog = true },
+                    onEditFieldsClick = { showBulkEditDialog = true },
+                    onAssetIdsClick = { showBulkAssetIdDialog = true },
                     onAddLabelClick = { showAddLabelDialog = true },
                     onRemoveLabelClick = { showRemoveLabelDialog = true },
                     onArchiveClick = {
@@ -335,6 +343,32 @@ fun ItemsScreen(
                 viewModel.bulkMoveLocation(locationId)
             },
             onDismiss = { showMoveDialog = false },
+        )
+    }
+
+    if (showBulkEditDialog) {
+        BulkEditFieldsDialog(
+            count = state.selectedItemIds.size,
+            onApply = { action ->
+                showBulkEditDialog = false
+                viewModel.bulkUpdateFields(action)
+            },
+            onDismiss = { showBulkEditDialog = false },
+        )
+    }
+
+    if (showBulkAssetIdDialog) {
+        BulkAssetIdsDialog(
+            count = state.selectedItemIds.size,
+            onAssign = { prefix, overwrite ->
+                showBulkAssetIdDialog = false
+                viewModel.bulkAssignAssetIds(prefix, overwrite)
+            },
+            onClear = {
+                showBulkAssetIdDialog = false
+                viewModel.bulkClearAssetIds()
+            },
+            onDismiss = { showBulkAssetIdDialog = false },
         )
     }
 
@@ -612,6 +646,8 @@ private fun BulkActionBar(
     enabled: Boolean,
     archiveLabel: String,
     onMoveClick: () -> Unit,
+    onEditFieldsClick: () -> Unit,
+    onAssetIdsClick: () -> Unit,
     onAddLabelClick: () -> Unit,
     onRemoveLabelClick: () -> Unit,
     onArchiveClick: () -> Unit,
@@ -625,11 +661,14 @@ private fun BulkActionBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BulkIconAction(Icons.AutoMirrored.Rounded.DriveFileMove, "Move", enabled, onMoveClick)
+            BulkIconAction(Icons.Rounded.Edit, "Edit", enabled, onEditFieldsClick)
+            BulkIconAction(Icons.Rounded.QrCode2, "Asset IDs", enabled, onAssetIdsClick)
             BulkIconAction(Icons.AutoMirrored.Rounded.Label, "Add", enabled, onAddLabelClick)
             BulkIconAction(Icons.AutoMirrored.Rounded.LabelOff, "Remove", enabled, onRemoveLabelClick)
             BulkIconAction(
@@ -905,6 +944,131 @@ private fun <T> OptionPickerDialog(
             }
         },
         confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun BulkEditFieldsDialog(
+    count: Int,
+    onApply: (BulkItemAction.UpdateFields) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var manufacturer by remember { mutableStateOf("") }
+    var purchaseFrom by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf("") }
+    var purchaseDate by remember { mutableStateOf("") }
+    var warrantyDate by remember { mutableStateOf("") }
+    val hasChanges = listOf(manufacturer, purchaseFrom, currency, purchaseDate, warrantyDate).any { it.isNotBlank() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit $count selected") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MutedText("Filled fields will update all selected items. Blank fields stay unchanged.")
+                OutlinedTextField(
+                    value = manufacturer,
+                    onValueChange = { manufacturer = it },
+                    label = { Text("Manufacturer") },
+                    singleLine = true,
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = purchaseFrom,
+                    onValueChange = { purchaseFrom = it },
+                    label = { Text("Purchased from") },
+                    singleLine = true,
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = currency,
+                    onValueChange = { currency = it.uppercase().take(3) },
+                    label = { Text("Currency (e.g. USD, CAD)") },
+                    singleLine = true,
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = purchaseDate,
+                    onValueChange = { purchaseDate = it },
+                    label = { Text("Purchase date (YYYY-MM-DD)") },
+                    singleLine = true,
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = warrantyDate,
+                    onValueChange = { warrantyDate = it },
+                    label = { Text("Warranty until (YYYY-MM-DD)") },
+                    singleLine = true,
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = hasChanges,
+                onClick = {
+                    onApply(
+                        BulkItemAction.UpdateFields(
+                            manufacturer = manufacturer.trim().takeIf { it.isNotEmpty() }?.let { BulkFieldUpdate.Set(it) } ?: BulkFieldUpdate.Unchanged,
+                            purchaseFrom = purchaseFrom.trim().takeIf { it.isNotEmpty() }?.let { BulkFieldUpdate.Set(it) } ?: BulkFieldUpdate.Unchanged,
+                            currency = currency.trim().takeIf { it.length == 3 }?.let { BulkFieldUpdate.Set(it) } ?: BulkFieldUpdate.Unchanged,
+                            purchaseDate = purchaseDate.trim().takeIf { it.isNotEmpty() }?.let { BulkFieldUpdate.Set(it) } ?: BulkFieldUpdate.Unchanged,
+                            warrantyExpiresAt = warrantyDate.trim().takeIf { it.isNotEmpty() }?.let { BulkFieldUpdate.Set(it) } ?: BulkFieldUpdate.Unchanged,
+                        ),
+                    )
+                },
+            ) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun BulkAssetIdsDialog(
+    count: Int,
+    onAssign: (prefix: String, overwrite: Boolean) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var prefix by remember { mutableStateOf("") }
+    var overwrite by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Asset IDs ($count selected)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MutedText("Assigns sequential IDs (000-001 by default, or prefix + 6 digits) without colliding with existing IDs.")
+                OutlinedTextField(
+                    value = prefix,
+                    onValueChange = { prefix = it },
+                    label = { Text("Optional prefix (e.g. A-)") },
+                    singleLine = true,
+                    modifier = Modifier.keepTouchesInside().fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(overwrite, role = Role.Checkbox) { overwrite = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(checked = overwrite, onCheckedChange = null)
+                    Text("Overwrite existing Asset IDs")
+                }
+                TextButton(onClick = onClear) {
+                    Text("Clear Asset IDs on selected", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAssign(prefix.trim(), overwrite) }) { Text("Generate") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

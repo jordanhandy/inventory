@@ -117,6 +117,14 @@ class ToolsViewModel(
         labelsRetryTrigger.update { it + 1 }
     }
 
+    suspend fun ensureAssetIds(prefix: String = ""): Result<Int> = withContext(ioDispatcher) {
+        runCatching { repository.ensureAssetIds(prefix) }
+    }
+
+    suspend fun ensurePrimaryPhotos(): Result<Int> = withContext(ioDispatcher) {
+        runCatching { repository.ensurePrimaryPhotos() }
+    }
+
     fun refreshStorageStats() {
         _uiState.update { it.copy(storageLoading = true, storageError = null) }
         viewModelScope.launch {

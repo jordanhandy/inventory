@@ -2,7 +2,10 @@ package com.inventory.app.ui
 
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.BulkFieldUpdate
 import com.inventory.app.model.BulkItemAction
+import com.inventory.app.model.generateAssetIds
+import com.inventory.app.model.isUnassignedAssetId
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.Item
 import com.inventory.app.model.ItemDetail
@@ -153,6 +156,46 @@ class FakeInventoryRepository : InventoryRepository {
                 activeIds.forEach { id ->
                     updatedItems[id] = updatedItems[id]!!.copy(archived = action.archived, updatedAt = now, syncVersion = version)
                 }
+            }
+            is BulkItemAction.UpdateFields -> {
+                activeIds.forEach { id ->
+                    val item = updatedItems[id]!!
+                    updatedItems[id] = item.copy(
+                        manufacturer = (action.manufacturer as? BulkFieldUpdate.Set)?.value?.trim() ?: item.manufacturer,
+                        purchaseFrom = (action.purchaseFrom as? BulkFieldUpdate.Set)?.value?.trim() ?: item.purchaseFrom,
+                        currency = (action.currency as? BulkFieldUpdate.Set)?.value?.trim()?.uppercase()?.ifBlank { item.currency } ?: item.currency,
+                        purchaseDate = when (val d = action.purchaseDate) {
+                            BulkFieldUpdate.Unchanged -> item.purchaseDate
+                            is BulkFieldUpdate.Set -> d.value?.trim()?.ifBlank { null }
+                        },
+                        warrantyExpiresAt = when (val w = action.warrantyExpiresAt) {
+                            BulkFieldUpdate.Unchanged -> item.warrantyExpiresAt
+                            is BulkFieldUpdate.Set -> w.value?.trim()?.ifBlank { null }
+                        },
+                        updatedAt = now,
+                        syncVersion = version,
+                    )
+                }
+            }
+            is BulkItemAction.AssignAssetIds -> {
+                val ordered = activeIds.map { updatedItems[it]!! }.sortedWith(compareBy<Item> { it.createdAt }.thenBy { it.id })
+                val targets = if (action.overwrite) ordered else ordered.filter { isUnassignedAssetId(it.assetId) }
+                val targetIds = targets.map { it.id }.toSet()
+                val existing = updatedItems.values.filter { it.deletedAt == null && (!action.overwrite || it.id !in targetIds) }.map { it.assetId }
+                val ids = generateAssetIds(existing, targets.size, action.prefix)
+                targets.zip(ids).forEach { (item, newId) ->
+                    updatedItems[item.id] = item.copy(assetId = newId, updatedAt = now, syncVersion = version)
+                }
+                items.value = updatedItems
+                return targets.size
+            }
+            BulkItemAction.ClearAssetIds -> {
+                val targets = activeIds.map { updatedItems[it]!! }.filter { !it.assetId.isNullOrBlank() }
+                targets.forEach { item ->
+                    updatedItems[item.id] = item.copy(assetId = null, updatedAt = now, syncVersion = version)
+                }
+                items.value = updatedItems
+                return targets.size
             }
             BulkItemAction.Delete -> {
                 activeIds.forEach { id ->

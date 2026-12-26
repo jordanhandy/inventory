@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Refresh
@@ -147,6 +149,39 @@ fun ToolsScreen(
                 "Import/Export",
                 ToolRow("Homebox import", Icons.Outlined.FileDownload, "CSV or ZIP", onOpenImportWizard),
                 ToolRow("Export for Homebox", Icons.Outlined.FileUpload, "CSV") { exportCsvLauncher.launch("catalogic-homebox-export.csv") },
+            )
+            ToolGroup(
+                "Bulk asset tools",
+                ToolRow("Generate missing Asset IDs", Icons.Outlined.QrCode2, "000-001…") {
+                    scope.launch {
+                        viewModel.ensureAssetIds().fold(
+                            onSuccess = { count ->
+                                snackbarHostState.showSnackbar(
+                                    if (count == 0) "All items already have Asset IDs"
+                                    else "Assigned Asset IDs to $count ${if (count == 1) "item" else "items"}",
+                                )
+                            },
+                            onFailure = { error ->
+                                snackbarHostState.showSnackbar(error.message ?: "Failed to generate Asset IDs")
+                            },
+                        )
+                    }
+                },
+                ToolRow("Set missing primary photos", Icons.Outlined.PhotoLibrary, "Oldest photo") {
+                    scope.launch {
+                        viewModel.ensurePrimaryPhotos().fold(
+                            onSuccess = { count ->
+                                snackbarHostState.showSnackbar(
+                                    if (count == 0) "All items with photos already have a primary photo"
+                                    else "Set primary photo on $count ${if (count == 1) "item" else "items"}",
+                                )
+                            },
+                            onFailure = { error ->
+                                snackbarHostState.showSnackbar(error.message ?: "Failed to set primary photos")
+                            },
+                        )
+                    }
+                },
             )
             ToolGroup(
                 "Set up",

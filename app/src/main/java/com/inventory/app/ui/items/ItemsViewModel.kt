@@ -8,6 +8,7 @@ import com.inventory.app.data.SearchSettingsStore
 import com.inventory.app.media.sniffMimeType
 import com.inventory.app.model.Attachment
 import com.inventory.app.model.AttachmentKind
+import com.inventory.app.model.BulkFieldUpdate
 import com.inventory.app.model.BulkItemAction
 import com.inventory.app.model.InventoryRepository
 import com.inventory.app.model.Item
@@ -345,6 +346,15 @@ class ItemsViewModel(
             BulkItemAction.SetArchived(archived),
             if (archived) "Archived" else "Restored",
         )
+
+    fun bulkUpdateFields(action: BulkItemAction.UpdateFields) =
+        runBulkAction(action, "Updated")
+
+    fun bulkAssignAssetIds(prefix: String = "", overwrite: Boolean = false) =
+        runBulkAction(BulkItemAction.AssignAssetIds(prefix = prefix, overwrite = overwrite), "Assigned Asset IDs to")
+
+    fun bulkClearAssetIds() =
+        runBulkAction(BulkItemAction.ClearAssetIds, "Cleared Asset IDs from")
 
     fun bulkDelete() =
         runBulkAction(BulkItemAction.Delete, "Deleted")

@@ -282,6 +282,8 @@
                 <button id="bulk-add-label-btn" type="button" class="btn btn-secondary btn-sm">Add label</button>
                 <button id="bulk-remove-label-btn" type="button" class="btn btn-secondary btn-sm">Remove label</button>
               </div>
+              <button id="bulk-edit-btn" type="button" class="btn btn-secondary btn-sm">Edit fields</button>
+              <button id="bulk-asset-id-btn" type="button" class="btn btn-secondary btn-sm">Asset IDs</button>
               <button id="bulk-archive-btn" type="button" class="btn btn-secondary btn-sm">Archive</button>
               <button id="bulk-unarchive-btn" type="button" class="btn btn-secondary btn-sm">Unarchive</button>
               <button id="bulk-delete-btn" type="button" class="btn btn-danger btn-sm">Delete</button>
@@ -612,6 +614,17 @@
         </div>
 
         <div class="card-surface section-card">
+          <h2>Bulk asset tools</h2>
+          <p class="meta-text">Homebox-compatible batch maintenance actions across all active items.</p>
+          <div class="toolbar" style="margin-top: 10px;">
+            <label for="action-asset-prefix" class="visually-hidden">Optional Asset ID prefix</label>
+            <input id="action-asset-prefix" type="text" placeholder="Optional prefix (blank = 000-001)" style="width: 240px;">
+            <button id="action-ensure-asset-ids-btn" type="button" class="btn btn-secondary">Generate missing Asset IDs</button>
+            <button id="action-set-primary-photos-btn" type="button" class="btn btn-secondary">Set missing primary photos</button>
+          </div>
+        </div>
+
+        <div class="card-surface section-card">
           <h2>Storage usage</h2>
           <dl class="stat-grid">
             <div class="stat-tile"><dt>Items</dt><dd id="stat-items" class="tabular">0</dd></div>
@@ -914,6 +927,49 @@
         <button id="media-next-btn" type="button" class="btn btn-secondary btn-sm">Next</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- ==================== BULK EDIT FIELDS DIALOG ==================== -->
+  <dialog id="bulk-edit-dialog" class="modal-dialog modal-sm" aria-labelledby="bulk-edit-title">
+    <form id="bulk-edit-form" class="modal-surface">
+      <div class="modal-header">
+        <h1 id="bulk-edit-title">Edit selected items</h1>
+      </div>
+      <div class="modal-body">
+        <p class="meta-text">Filled fields update all selected items. Blank fields stay unchanged.</p>
+        <div class="field"><label for="bulk-edit-manufacturer">Manufacturer</label><input id="bulk-edit-manufacturer" type="text"></div>
+        <div class="field"><label for="bulk-edit-purchase-from">Purchased from</label><input id="bulk-edit-purchase-from" type="text"></div>
+        <div class="field"><label for="bulk-edit-currency">Currency (3-letter code)</label><input id="bulk-edit-currency" type="text" maxlength="3" placeholder="e.g. USD, CAD"></div>
+        <div class="field"><label for="bulk-edit-purchase-date">Purchase date</label><input id="bulk-edit-purchase-date" type="date"></div>
+        <div class="field"><label for="bulk-edit-warranty-date">Warranty until</label><input id="bulk-edit-warranty-date" type="date"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="bulk-edit-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Apply</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== BULK ASSET IDS DIALOG ==================== -->
+  <dialog id="bulk-asset-id-dialog" class="modal-dialog modal-sm" aria-labelledby="bulk-asset-id-title">
+    <form id="bulk-asset-id-form" class="modal-surface">
+      <div class="modal-header">
+        <h1 id="bulk-asset-id-title">Asset IDs</h1>
+      </div>
+      <div class="modal-body">
+        <p class="meta-text">Assigns sequential IDs (000-001 by default, or prefix + 6 digits) without colliding with existing IDs.</p>
+        <div class="field"><label for="bulk-asset-prefix">Optional prefix</label><input id="bulk-asset-prefix" type="text" placeholder="e.g. A-"></div>
+        <label class="archive-toggle">
+          <input id="bulk-asset-overwrite" type="checkbox">
+          <span>Overwrite existing Asset IDs</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="bulk-asset-clear-btn" type="button" class="btn btn-danger">Clear IDs</button>
+        <button id="bulk-asset-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Generate</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- ==================== CONFIRM DIALOG ==================== -->
