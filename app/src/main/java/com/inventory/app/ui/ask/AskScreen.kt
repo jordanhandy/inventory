@@ -325,7 +325,7 @@ private fun ExchangeView(
             exchange.links.filter { it.locationId != null }.distinctBy { it.locationId }.forEach { link ->
                 AnswerLink(enabled = link.locationId !in missing, onClick = { onLocationClick(link.locationId!!) }) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = "Location", Modifier.size(18.dp))
-                    Text(link.location.orEmpty(), fontWeight = FontWeight.SemiBold)
+                    Text(link.location.orEmpty(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
             exchange.prompt?.let { prompt ->

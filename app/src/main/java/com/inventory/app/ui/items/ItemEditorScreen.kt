@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -58,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -339,6 +343,7 @@ fun ItemEditorScreen(
                             ) {
                                 Text("Archived", style = MaterialTheme.typography.bodyLarge)
                                 Switch(
+                                    modifier = Modifier.semantics { contentDescription = "Archived" },
                                     checked = draft.archived,
                                     onCheckedChange = { draft = draft.copy(archived = it) },
                                 )
@@ -600,15 +605,16 @@ private fun SaveBar(isSaving: Boolean, onSave: () -> Unit, onSaveAndAdd: (() -> 
     modifier = Modifier
         .fillMaxWidth()
         .imePadding()
-        .padding(horizontal = 20.dp, vertical = 10.dp),
+        .padding(horizontal = 20.dp, vertical = 10.dp)
+        .height(IntrinsicSize.Min),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {
-    val button = Modifier.weight(1f).heightIn(min = 52.dp)
+    val button = Modifier.heightIn(min = 52.dp).fillMaxHeight()
     val padding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
     if (onSaveAndAdd != null) {
         OutlinedButton(
             onClick = onSaveAndAdd,
-            modifier = button,
+            modifier = button.weight(if (isLargeText()) 1.5f else 1f),
             enabled = !isSaving,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
@@ -616,7 +622,7 @@ private fun SaveBar(isSaving: Boolean, onSave: () -> Unit, onSaveAndAdd: (() -> 
             contentPadding = padding,
         ) { Text("Save and add another", textAlign = TextAlign.Center) }
     }
-    MaterialButton(onSave, button, enabled = !isSaving, shape = MaterialTheme.shapes.medium, contentPadding = padding) {
+    MaterialButton(onSave, button.weight(1f), enabled = !isSaving, shape = MaterialTheme.shapes.medium, contentPadding = padding) {
         Text(if (isSaving) "Saving…" else "Save item", textAlign = TextAlign.Center)
     }
 }
