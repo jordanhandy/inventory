@@ -158,6 +158,8 @@ class LanWebUiAssetTest {
             assertTrue("Missing Ask AI view", lower.contains("view-ask"))
             assertTrue("Missing optional item fields", lower.contains("""<details id="item-more""""))
             assertTrue("Missing save and add another", lower.contains("item-save-another-btn"))
+            assertTrue("Missing search on Home", html.contains("""<form id="home-search-form""""))
+            assertTrue("Import and export share one entry", Regex("""data-view="import"[^>]*>Import/Export<""").containsMatchIn(html))
             assertTrue("Missing theme choice", lower.contains("""<select id="theme-select""""))
             assertTrue("Missing stylesheet link", html.contains("/styles.css"))
             assertTrue("Missing SVG favicon link", html.contains("/favicon.svg"))
