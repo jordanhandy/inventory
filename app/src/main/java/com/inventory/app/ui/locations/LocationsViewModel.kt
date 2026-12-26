@@ -249,6 +249,17 @@ class LocationsViewModel(
             return result
         }
 
+        /** The rows whose ancestors are all in [open]. */
+        internal fun visibleRows(rows: List<LocationTreeRow>, open: Set<String>): List<LocationTreeRow> {
+            // Rows deeper than this belong to a closed branch. A row at this depth or above it ends the branch.
+            var shownDepth = 0
+            return rows.filter { row ->
+                val shown = row.depth <= shownDepth
+                if (shown) shownDepth = if (row.location.id in open) row.depth + 1 else row.depth
+                shown
+            }
+        }
+
         internal fun collectDescendants(rootId: String, locations: List<Location>): Set<String> {
             val childrenByParent = locations.groupBy { it.parentId }
             val descendants = HashSet<String>()

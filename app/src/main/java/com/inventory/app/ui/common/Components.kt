@@ -54,7 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.inventory.app.ui.theme.MonoTag
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
@@ -132,12 +134,14 @@ fun Chip(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PageBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
-    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    // Large text would push the title out of the bar, so it grows less than other text.
+    title = { Text(title, fontSize = if (isLargeText()) 21.sp else TextUnit.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     modifier = Modifier.padding(horizontal = 4.dp),
     navigationIcon = {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
     },
     actions = {
+        Spacer(Modifier.width(8.dp))
         actions()
         Spacer(Modifier.width(12.dp))
     },

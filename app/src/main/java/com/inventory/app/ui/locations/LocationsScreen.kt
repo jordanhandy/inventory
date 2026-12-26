@@ -1,7 +1,5 @@
 package com.inventory.app.ui.locations
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,30 +17,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,14 +44,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inventory.app.model.Location
 import com.inventory.app.ui.common.Button
+import com.inventory.app.ui.common.HeaderButton
 import com.inventory.app.ui.common.LabeledField
+import com.inventory.app.ui.common.MutedText
+import com.inventory.app.ui.common.PageBar
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,6 +76,8 @@ fun LocationsScreen(
     var editorError by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<LocationTreeRow?>(null) }
 
+    var open by rememberSaveable { mutableStateOf(emptySet<String>()) }
+
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
@@ -82,35 +87,8 @@ fun LocationsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("Locations")
-                        if (!state.isLoading && state.locations.isNotEmpty()) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Text(
-                                    text = state.locations.size.toString(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { editorTarget = LocationEditorTarget.Create(parentId = null) },
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add location")
+            PageBar("Locations") {
+                HeaderButton("+ Location", { editorTarget = LocationEditorTarget.Create(parentId = null) }, Modifier.semantics { contentDescription = "Add location" })
             }
         },
     ) { innerPadding ->
@@ -198,21 +176,25 @@ fun LocationsScreen(
                     }
                 }
                 else -> {
+                    val rows = remember(state.treeRows, open) { LocationsViewModel.visibleRows(state.treeRows, open) }
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(state.treeRows, key = { it.location.id }) { row ->
-                            LocationRowCard(
+                        item(key = "count") {
+                            val count = state.locations.size
+                            MutedText("$count ${if (count == 1) "location" else "locations"} · tap one to see its items")
+                        }
+                        items(rows, key = { "location-${it.location.id}" }) { row ->
+                            val id = row.location.id
+                            LocationRow(
                                 row = row,
-                                onClick = { onLocationClick(row.location.id) },
-                                onAddChild = {
-                                    editorTarget = LocationEditorTarget.Create(parentId = row.location.id)
-                                },
-                                onEdit = {
-                                    editorTarget = LocationEditorTarget.Edit(row.location)
-                                },
+                                open = id in open,
+                                onToggle = { open = if (id in open) open - id else open + id },
+                                onClick = { onLocationClick(id) },
+                                onAddChild = { editorTarget = LocationEditorTarget.Create(parentId = id) },
+                                onEdit = { editorTarget = LocationEditorTarget.Edit(row.location) },
                                 onDelete = { deleteTarget = row },
                             )
                         }
@@ -250,6 +232,10 @@ fun LocationsScreen(
                         viewModel.updateLocation(editing.id, name, description, parentId)
                     }
                     if (result.isSuccess) {
+                        if (editing == null) {
+                            // Open the branch down to the new location. The limit ends a parent cycle.
+                            open = open + generateSequence(parentId) { id -> state.locations.find { it.id == id }?.parentId }.take(state.locations.size)
+                        }
                         editorError = null
                         editorTarget = null
                     } else {
@@ -292,124 +278,92 @@ private sealed interface LocationEditorTarget {
 }
 
 @Composable
-private fun LocationRowCard(
+private fun LocationRow(
     row: LocationTreeRow,
+    open: Boolean,
+    onToggle: () -> Unit,
     onClick: () -> Unit,
     onAddChild: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val indent = (row.depth.coerceAtMost(6) * 20).dp
+    val hasChildren = row.childCount > 0
 
-    Row(
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = indent),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = (row.depth.coerceAtMost(6) * 24).dp),
     ) {
-        if (row.depth > 0) {
-            Box(
-                modifier = Modifier
-                    .width(2.dp)
-                    .height(48.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.Rounded.SubdirectoryArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-        }
-
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+        val stripe = MaterialTheme.colorScheme.tertiaryContainer
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onClick),
+                .drawBehind { if (open && hasChildren) drawRect(stripe, size = Size(5.dp.toPx(), size.height)) }
+                .heightIn(min = 52.dp)
+                .padding(start = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = row.location.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (row.location.description.isNotBlank()) {
-                        Text(
-                            text = row.location.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val countLabel = if (row.childCount > 0 && row.totalItemCount != row.directItemCount) {
-                        "${row.directItemCount} here · ${row.totalItemCount} total"
-                    } else {
-                        "${row.directItemCount} ${if (row.directItemCount == 1) "item" else "items"}"
-                    }
-                    Text(
-                        text = countLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (hasChildren) {
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        if (open) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "${if (open) "Close" else "Open"} ${row.location.name}",
                     )
                 }
+            } else {
+                Spacer(Modifier.width(48.dp))
+            }
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(row.location.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (row.location.description.isNotBlank()) MutedText(row.location.description, maxLines = 1)
+                if (row.totalItemCount != row.directItemCount) MutedText("${row.directItemCount} here · ${row.totalItemCount} total")
+            }
+            MutedText(
+                row.totalItemCount.toString(),
+                Modifier
+                    .padding(start = 8.dp)
+                    .semantics { contentDescription = if (row.totalItemCount == 1) "1 item" else "${row.totalItemCount} items" },
+            )
 
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "Location actions")
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("View items") },
-                            onClick = {
-                                menuExpanded = false
-                                onClick()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Add child location") },
-                            onClick = {
-                                menuExpanded = false
-                                onAddChild()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Edit / Move") },
-                            onClick = {
-                                menuExpanded = false
-                                onEdit()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            },
-                        )
-                    }
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "Location actions")
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("View items") },
+                        onClick = {
+                            menuExpanded = false
+                            onClick()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add child location") },
+                        onClick = {
+                            menuExpanded = false
+                            onAddChild()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Edit / Move") },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
                 }
             }
         }
